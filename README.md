@@ -50,9 +50,9 @@ Unknown keys are ignored, and malformed values fall back to the defaults. The `/
 
 ## Tested platforms
 
-Tested: WSL2 and native Windows only.
+Tested: WSL2 only.
 
-Untested: macOS, non-WSL Linux, SSH sessions, containers, and the GUI/desktop client.
+Untested: native Windows, macOS, non-WSL Linux, SSH sessions, containers, and the GUI/desktop client.
 
 ## Non-invasive
 
