@@ -1,25 +1,40 @@
 # OpenCode Message Timestamps
 
-Shows timestamps in the OpenCode TUI: above user messages (`time.created`) and appended to the assistant footer (`time.completed`) after the existing model, duration and tokens-per-second metadata, separated by ` · `.
+Shows a timestamp line above each user message (from `time.created`) and appends a completion timestamp to the assistant footer (from `time.completed`) after the existing model, duration and tokens-per-second metadata, separated by ` · `.
 
-## How it works
+## Behaviour
 
-This is an OpenCode TUI plugin loaded through `exports["./tui"]`. It calls `Plugin.define`, registers a frame callback on the renderer and returns a cleanup function from `setup`.
-
-OpenCode exposes no per-message plugin slot, so the plugin locates transcript rows by walking the private render tree. This is a private, layout-dependent integration: future OpenCode releases may break it until an upstream slot lands. Upstream PRs #67845 and #62530 are open and unmerged at the time of writing.
-
-## Behaviour rules
-
-- The assistant timestamp appears only when `time.completed` exists. Nothing is shown during streaming, and no timestamp is invented; interrupted responses without `completed` show nothing.
+- The assistant timestamp appears only when `time.completed` exists. Nothing is shown during streaming, and interrupted responses without `completed` show no timestamp.
 - Timezone and locale come from the system through `Intl`.
 - Today shows time only (`HH:mm`, or `HH:mm:ss` with `showSeconds`). Other days prefix the date components in locale order, followed by the time (for example `15.06.2026 09:30:45` for `ro-RO` and `06.15.2026 09:30:45` for `en-US`).
-- Narrow terminals drop the date first. If even the shortest time does not fit, the timestamp is omitted rather than overflowing.
+- The stamp is a single short line with the full formatted timestamp.
+- The stamp colour is derived from the target text leaf's own `fg`: RGB channels are scaled by 0.85 and alpha is kept, giving a dimmer variant of the theme colour. When no usable `fg` exists, a fixed grey (`150, 150, 150`) is used.
+- Duplicates are suppressed by a shared dedupe store keyed by session and message, plus a message-list signature and per-leaf WeakSets. This keeps exactly one stamp per position even though the host loads the plugin module twice. The same message id in two different sessions is stamped once per session.
+
+## Toggle
+
+`/timestamp` (also listed in the command palette as "Toggle message timestamps") switches stamps on or off. The state is persisted in the host plugin storage, so it survives restarts. Turning it off removes all stamps immediately; turning it on restores exactly one stamp per position. Cleanup is idempotent.
 
 ## Install
 
-The package is not published to npm yet. Build the local directory once, then reference it from your OpenCode config as a local plugin directory. The key that lists plugins, and the way options are attached, depend on your OpenCode version; consult the OpenCode plugin docs for that version. Options are passed to the plugin and arrive as `context.options`.
+Build the local directory once:
 
-Options object:
+```sh
+bun install
+bun run build
+```
+
+On WSL2/Linux, add the local directory to the `plugins` array in `~/.config/opencode/cli.json`:
+
+```json
+{
+  "plugins": [
+    { "package": "/absolute/path/to/opencode-message-timestamps" }
+  ]
+}
+```
+
+Optional plugin options arrive as `context.options` (defaults shown):
 
 ```json
 {
@@ -31,25 +46,17 @@ Options object:
 }
 ```
 
-All defaults are `true`. Unknown keys are ignored, and malformed values fall back to the defaults.
+Unknown keys are ignored, and malformed values fall back to the defaults. The `/timestamp` toggle is persisted separately; both it and `enabled` must be on for stamps to appear.
 
-## Compatibility
+## Tested platforms
 
-Verified only against OpenCode `v2.4.6` on WSL2: unit and adapter tests pass, and the integration is **not verified in a live TUI session**. A Windows native `v2.2.6` install exists on this machine, but the TUI plugin API there is **not verified**. macOS, non-WSL Linux, SSH, containers and the GUI/desktop client are untested. These statements are per build, not a version-range promise.
+Tested: WSL2 and native Windows only.
 
-See [FEASIBILITY.md](./FEASIBILITY.md) for the research behind these constraints.
+Untested: macOS, non-WSL Linux, SSH sessions, containers, and the GUI/desktop client.
 
-## Limitations
+## Non-invasive
 
-A single isolated adapter walks the private render tree. Unknown layouts are skipped per message, and hard errors disable the integration with at most one warning toast. It does not mutate global OpenCode state, and it touches no persisted data, prompts or LLM context.
-
-## Privacy
-
-No network access, no telemetry, no storage and no background timers.
-
-## Uninstall
-
-Remove the plugin entry from the OpenCode config and restart. Timestamps disappear and nothing else is modified.
+Only the on/off toggle value is persisted in the host plugin storage; no message data, prompts, or model context are stored or modified. There is no network access, telemetry, or background timer. Turning stamps off clears all tracked stamps immediately, and the frame hook is removed when the plugin unloads.
 
 ## Development
 

@@ -38,6 +38,8 @@ import { formatTimestamp } from "../src/timestamps";
 
 type FakeNode = RenderNode & {
   readonly items: unknown[];
+  clearCalls: number;
+  clear?(): void;
   add(child: unknown): FakeNode;
   insertBefore(child: unknown, anchor: unknown): FakeNode;
   remove(child: unknown): FakeNode;
@@ -47,6 +49,7 @@ function makeNode(id: string | undefined, items: unknown[], isText: boolean): Fa
   const self: FakeNode = {
     id,
     items,
+    clearCalls: 0,
     add(child: unknown) {
       items.push(child);
       return self;
@@ -67,11 +70,26 @@ function makeNode(id: string | undefined, items: unknown[], isText: boolean): Fa
       return self;
     },
   };
-  Object.defineProperty(self, "children", { value: items, configurable: true });
-  Object.defineProperty(self, isText ? "getTextChildren" : "getChildren", {
-    value: () => items,
-    configurable: true,
-  });
+  if (isText) {
+    Object.defineProperty(self, "children", {
+      get: () => items,
+      set: (next: unknown[]) => {
+        items.length = 0;
+        for (const child of next) {
+          items.push(child);
+        }
+      },
+      configurable: true,
+    });
+    Object.defineProperty(self, "getTextChildren", { value: () => items, configurable: true });
+    self.clear = () => {
+      items.length = 0;
+      self.clearCalls += 1;
+    };
+  } else {
+    Object.defineProperty(self, "children", { value: items, configurable: true });
+    Object.defineProperty(self, "getChildren", { value: () => items, configurable: true });
+  }
   return self;
 }
 
@@ -81,6 +99,38 @@ function container(id?: string, ...children: unknown[]): FakeNode {
 
 function textLeaf(id?: string, ...children: unknown[]): FakeNode {
   return makeNode(id, children, true);
+}
+
+class FakeRGBA {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+  constructor(r: number, g: number, b: number, a: number) {
+    this.r = r;
+    this.g = g;
+    this.b = b;
+    this.a = a;
+  }
+}
+
+function wrongInsertBefore(leaf: FakeNode, result: unknown): void {
+  Object.defineProperty(leaf, "insertBefore", {
+    value: (child: unknown, anchor: unknown) => {
+      const index = leaf.items.indexOf(anchor);
+      if (index < 0) {
+        throw new Error("anchor not found");
+      }
+      leaf.items.splice(index, 0, child);
+      return result;
+    },
+    configurable: true,
+  });
+}
+
+function withFg(node: FakeNode, fg: unknown): FakeNode {
+  Object.defineProperty(node, "fg", { value: fg, configurable: true });
+  return node;
 }
 
 const ms = Date.UTC(2026, 5, 15, 12, 0, 0);
@@ -500,5 +550,224 @@ describe("createAdapter real placement", () => {
 
     expect(walkCalls).toBeGreaterThan(firstWalk);
     expect(second.leaf.items[0]).toBe(formatted(ms) + "\n");
+  });
+  test("styled chunk fg derives from the leaf fg scaled by 0.85", () => {
+    const { adapter } = harness();
+    styledState.fails = false;
+    const { root, footerLeaf } = assistantTree("a1");
+    withFg(footerLeaf, new FakeRGBA(0.7, 0.7, 0.7, 1));
+    adapter.update("s1", root, [
+      { id: "a1", role: "assistant", time: { created: ms, completed: ms + 1000 } },
+    ]);
+
+    const item = footerLeaf.items[1] as { chunks: Array<{ fg: FakeRGBA }> };
+    expect(item.chunks[0].fg).toBeInstanceOf(FakeRGBA);
+    expect(item.chunks[0].fg.r).toBeCloseTo(0.7 * 0.85, 6);
+    expect(item.chunks[0].fg.g).toBeCloseTo(0.7 * 0.85, 6);
+    expect(item.chunks[0].fg.b).toBeCloseTo(0.7 * 0.85, 6);
+    expect(item.chunks[0].fg.a).toBe(1);
+  });
+  test("disabled adapter performs no insertion", () => {
+    const { adapter } = harness({ enabled: false });
+    const user = userTree("m1");
+    const assistant = assistantTree("a1");
+    const root = container(undefined, user.root, assistant.root);
+    adapter.update("s1", root, [
+      { id: "m1", role: "user", time: { created: ms } },
+      { id: "a1", role: "assistant", time: { created: ms, completed: ms + 1000 } },
+    ]);
+
+    expect(user.leaf.items).toEqual(["hello"]);
+    expect(assistant.footerLeaf.items).toEqual(["2.0s"]);
+  });
+
+  test("clearStamps removes tracked stamps and allows re-stamping", () => {
+    const { adapter } = harness();
+    const user = userTree("m1");
+    const assistant = assistantTree("a1");
+    const root = container(undefined, user.root, assistant.root);
+    const messages = [
+      { id: "m1", role: "user" as const, time: { created: ms } },
+      { id: "a1", role: "assistant" as const, time: { created: ms, completed: ms + 1000 } },
+    ];
+    adapter.update("s1", root, messages);
+    expect(user.leaf.items).toHaveLength(2);
+    expect(assistant.footerLeaf.items).toHaveLength(2);
+
+    adapter.clearStamps();
+    expect(user.leaf.items).toEqual(["hello"]);
+    expect(assistant.footerLeaf.items).toEqual(["2.0s"]);
+
+    adapter.update("s1", root, messages);
+    expect(user.leaf.items).toHaveLength(2);
+    expect(assistant.footerLeaf.items).toHaveLength(2);
+  });
+  test("shared enabled flag and clearStamps apply across adapters", () => {
+    const first = harness().adapter;
+    const second = harness().adapter;
+    const a = userTree("m1");
+    first.update("s1", container(undefined, a.root), [{ id: "m1", role: "user", time: { created: ms } }]);
+    expect(a.leaf.items).toHaveLength(2);
+
+    first.setEnabled(false);
+    first.clearStamps();
+    expect(a.leaf.items).toEqual(["hello"]);
+
+    const b = userTree("m2");
+    second.update("s1", container(undefined, b.root), [{ id: "m2", role: "user", time: { created: ms } }]);
+    expect(b.leaf.items).toEqual(["hello"]);
+
+    first.setEnabled(true);
+    first.clearStamps();
+    const c = userTree("m1");
+    first.update("s1", container(undefined, c.root), [{ id: "m1", role: "user", time: { created: ms } }]);
+    const d = userTree("m2");
+    second.update("s1", container(undefined, d.root), [{ id: "m2", role: "user", time: { created: ms } }]);
+    expect(c.leaf.items).toHaveLength(2);
+    expect(d.leaf.items).toHaveLength(2);
+
+    first.clearStamps();
+    expect(c.leaf.items).toEqual(["hello"]);
+    expect(d.leaf.items).toEqual(["hello"]);
+  });
+  test("clearStamps keeps original text order and allows restamping", () => {
+    const { adapter } = harness();
+    const leaf = textLeaf(undefined, "hello", "world");
+    const root = container(undefined, container("m1", container(undefined, leaf)));
+    const messages = [{ id: "m1", role: "user" as const, time: { created: ms } }];
+    adapter.update("s1", root, messages);
+    expect(leaf.items).toHaveLength(3);
+
+    adapter.clearStamps();
+    expect(leaf.items).toEqual(["hello", "world"]);
+    expect(leaf.clearCalls).toBe(1);
+
+    adapter.update("s1", root, messages);
+    expect(leaf.items).toHaveLength(3);
+    expect(leaf.items[1]).toBe("hello");
+    expect(leaf.items[2]).toBe("world");
+  });
+
+  test("clearStamps falls back to the children setter without clear", () => {
+    const { adapter } = harness();
+    const leaf = textLeaf(undefined, "hello");
+    (leaf as { clear?: unknown }).clear = undefined;
+    const root = container(undefined, container("m1", container(undefined, leaf)));
+    const messages = [{ id: "m1", role: "user" as const, time: { created: ms } }];
+    adapter.update("s1", root, messages);
+    expect(leaf.items).toHaveLength(2);
+
+    adapter.clearStamps();
+    expect(leaf.items).toEqual(["hello"]);
+    expect(leaf.clearCalls).toBe(0);
+  });
+  test("positional clearStamps removes only inserted entries from opaque children", () => {
+    const { adapter } = harness();
+    const body = [{ tag: "a" }, { tag: "b" }];
+    const leaf = textLeaf(undefined, ...body);
+    const root = container(undefined, container("m1", container(undefined, leaf)));
+    const messages = [{ id: "m1", role: "user" as const, time: { created: ms } }];
+    adapter.update("s1", root, messages);
+    expect(leaf.items).toHaveLength(3);
+
+    adapter.clearStamps();
+    expect(leaf.items).toEqual(body);
+    expect(leaf.clearCalls).toBe(1);
+
+    adapter.update("s1", root, messages);
+    expect(leaf.items).toHaveLength(3);
+  });
+
+  test("two stamp cycles keep exactly one stamp and positional order", () => {
+    const { adapter } = harness();
+    const body = [{ tag: "body" }];
+    const leaf = textLeaf(undefined, ...body);
+    const assistant = assistantTree("a1");
+    const root = container(undefined, container("m1", container(undefined, leaf)), assistant.root);
+    const messages = [
+      { id: "m1", role: "user" as const, time: { created: ms } },
+      { id: "a1", role: "assistant" as const, time: { created: ms, completed: ms + 1000 } },
+    ];
+    adapter.update("s1", root, messages);
+    adapter.update("s1", root, messages);
+    expect(leaf.items).toHaveLength(2);
+    expect(assistant.footerLeaf.items).toHaveLength(2);
+
+    adapter.clearStamps();
+    adapter.update("s1", root, messages);
+    expect(leaf.items).toHaveLength(2);
+    expect(typeof leaf.items[0]).toBe("string");
+    expect(leaf.items[1]).toBe(body[0]);
+    expect(assistant.footerLeaf.items).toHaveLength(2);
+  });
+
+  test("stale leaf does not throw during clearStamps", () => {
+    const { adapter } = harness();
+    const leaf = textLeaf(undefined, "hello");
+    const root = container(undefined, container("m1", container(undefined, leaf)));
+    adapter.update("s1", root, [{ id: "m1", role: "user", time: { created: ms } }]);
+    Object.defineProperty(leaf, "getTextChildren", {
+      value: () => {
+        throw new Error("stale");
+      },
+      configurable: true,
+    });
+
+    expect(() => adapter.clearStamps()).not.toThrow();
+    expect(leaf.clearCalls).toBe(0);
+  });
+  test("user insertBefore number return value is ignored for tracking", () => {
+    const { adapter } = harness();
+    const leaf = textLeaf(undefined, "hello");
+    wrongInsertBefore(leaf, 1);
+    const root = container(undefined, container("m1", container(undefined, leaf)));
+    const messages = [{ id: "m1", role: "user" as const, time: { created: ms } }];
+    adapter.update("s1", root, messages);
+    expect(leaf.items).toHaveLength(2);
+
+    adapter.clearStamps();
+    expect(leaf.items).toEqual(["hello"]);
+  });
+
+  test("user insertBefore undefined return value is ignored for tracking", () => {
+    const { adapter } = harness();
+    const leaf = textLeaf(undefined, "hello");
+    wrongInsertBefore(leaf, undefined);
+    const root = container(undefined, container("m1", container(undefined, leaf)));
+    const messages = [{ id: "m1", role: "user" as const, time: { created: ms } }];
+    adapter.update("s1", root, messages);
+
+    adapter.clearStamps();
+    expect(leaf.items).toEqual(["hello"]);
+  });
+
+  test("two toggle cycles with a wrong insertBefore return keep one stamp", () => {
+    const { adapter } = harness();
+    const leaf = textLeaf(undefined, "hello");
+    wrongInsertBefore(leaf, 1);
+    const root = container(undefined, container("m1", container(undefined, leaf)));
+    const messages = [{ id: "m1", role: "user" as const, time: { created: ms } }];
+    adapter.update("s1", root, messages);
+
+    adapter.setEnabled(false);
+    adapter.clearStamps(false);
+    adapter.setEnabled(true);
+    adapter.clearStamps(true);
+    adapter.update("s1", root, messages);
+
+    expect(leaf.items).toHaveLength(2);
+    expect(leaf.items[1]).toBe("hello");
+  });
+
+  test("appendStamp resolves the appended index by identity", () => {
+    const { adapter } = harness();
+    const { root, footerLeaf } = assistantTree("a1");
+    adapter.update("s1", root, [
+      { id: "a1", role: "assistant", time: { created: ms, completed: ms + 1000 } },
+    ]);
+    expect(footerLeaf.items).toHaveLength(2);
+
+    adapter.clearStamps();
+    expect(footerLeaf.items).toEqual(["2.0s"]);
   });
 });

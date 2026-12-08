@@ -1,34 +1,9 @@
+import type { Plugin } from "@opencode/plugin/tui";
 import { createAdapter } from "./adapter";
 import type { Adapter, RenderNode, TimelineMessage } from "./adapter";
 import { validateConfig } from "./config";
 
-type ToastInput = {
-  title?: string;
-  message: string;
-  variant?: "info" | "success" | "warning" | "error";
-  duration?: number;
-  sessionID?: string;
-};
-
-type Context = {
-  options?: unknown;
-  renderer: {
-    root: unknown;
-    setFrameCallback(cb: (dt: number) => Promise<void> | void): void;
-    removeFrameCallback(cb: (dt: number) => Promise<void> | void): void;
-    requestRender(): void;
-  };
-  ui: {
-    toast: { show(input: ToastInput): void };
-    router: { current(): unknown };
-  };
-  data: { session: { message: { list(sessionID: string): readonly unknown[] } } };
-};
-
-type PluginDefinition = {
-  readonly id: string;
-  readonly setup: (context: Context) => (() => void) | void;
-};
+type Context = Plugin.Context;
 
 function sessionIDFromRoute(route: unknown): string | null {
   if (typeof route !== "object" || route === null) {
@@ -101,12 +76,50 @@ const plugin = {
 
     let adapter: Adapter | null = null;
     let onFrame: (() => Promise<void>) | null = null;
+
     try {
       const config = validateConfig((context.options ?? undefined) as unknown);
+      const [stamps, setStamps] = context.storage.store("message-timestamps", {
+        initial: { enabled: true },
+      });
       adapter = createAdapter({
-        getConfig: () => config,
+        getConfig: () => ({ ...config, enabled: config.enabled && stamps.enabled !== false }),
         onError: () => notify(),
       });
+      adapter.setEnabled(stamps.enabled !== false);
+
+      if (typeof context.keymap?.layer === "function") {
+        context.keymap.layer(() => ({
+          mode: "global",
+          commands: [
+            {
+              id: "message-timestamps.toggle",
+              title: "Toggle message timestamps",
+              group: "System",
+              palette: true,
+              slash: { name: "timestamp", arguments: true },
+              run: async () => {
+                const next = stamps.enabled === false;
+                await setStamps((draft) => {
+                  draft.enabled = next;
+                });
+                adapter?.setEnabled(next);
+                adapter?.clearStamps(next);
+                try {
+                  context.renderer.requestRender();
+                } catch {
+                  // renderer may already be torn down
+                }
+                try {
+                  context.ui.toast.show({ message: next ? "Timestamps on" : "Timestamps off", variant: "info" });
+                } catch {
+                  // toasts are best-effort
+                }
+              },
+            },
+          ],
+        }));
+      }
 
       onFrame = async (): Promise<void> => {
         try {
@@ -137,6 +150,6 @@ const plugin = {
       return () => {};
     }
   },
-} satisfies PluginDefinition;
+} satisfies Plugin.Definition;
 
 export default plugin;

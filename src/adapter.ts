@@ -11,6 +11,7 @@ export interface RenderNode {
   add?(child: unknown): unknown;
   insertBefore?(child: unknown, anchor: unknown): unknown;
   remove?(child: unknown): unknown;
+  clear?(): void;
   destroy?(): void;
   getChildren?(): readonly unknown[];
   getTextChildren?(): readonly unknown[];
@@ -30,6 +31,8 @@ export type AdapterDeps = {
 
 export type Adapter = {
   update(sessionID: string, root: RenderNode, messages: readonly TimelineMessage[]): void;
+  setEnabled(enabled: boolean): void;
+  clearStamps(resetDedupe?: boolean): void;
   dispose(): void;
 };
 
@@ -43,6 +46,10 @@ const STAMP_KEY = Symbol.for("message-timestamps.stamps");
 interface StampStore {
   stamped: Set<string>;
   signature: string | null;
+  enabled: boolean;
+  inserted: Array<{ leaf: RenderNode; start: number; count: number }>;
+  userStamped: WeakSet<object>;
+  footerStamped: WeakSet<object>;
 }
 
 function getStampStore(): StampStore {
@@ -52,9 +59,28 @@ function getStampStore(): StampStore {
     if (typeof store.signature !== "string" && store.signature !== null) {
       store.signature = null;
     }
+    if (typeof store.enabled !== "boolean") {
+      store.enabled = true;
+    }
+    if (!Array.isArray(store.inserted)) {
+      store.inserted = [];
+    }
+    if (!(store.userStamped instanceof WeakSet)) {
+      store.userStamped = new WeakSet<object>();
+    }
+    if (!(store.footerStamped instanceof WeakSet)) {
+      store.footerStamped = new WeakSet<object>();
+    }
     return store;
   }
-  const created: StampStore = { stamped: new Set<string>(), signature: null };
+  const created: StampStore = {
+    stamped: new Set<string>(),
+    signature: null,
+    enabled: true,
+    inserted: [],
+    userStamped: new WeakSet<object>(),
+    footerStamped: new WeakSet<object>(),
+  };
   Object.defineProperty(globalThis, STAMP_KEY, {
     value: created,
     configurable: true,
@@ -84,19 +110,48 @@ function stampValue(text: string, fg: unknown): TextStamp {
   }
 }
 
-function stampColor(): unknown {
-  return RGBA.fromInts(150, 150, 150, 255);
-}
-
-function addStamp(node: RenderNode, child: TextStamp): boolean {
-  if (node.add === undefined) {
-    return false;
+export function stampColor(node: unknown): unknown {
+  try {
+    const record = typeof node === "object" && node !== null ? (node as Record<string, unknown>) : null;
+    const fg = record === null ? undefined : record.fg;
+    if (typeof fg === "object" && fg !== null) {
+      const colour = fg as Record<string, unknown>;
+      const { r, g, b, a } = colour;
+      if (typeof r === "number" && typeof g === "number" && typeof b === "number" && typeof a === "number") {
+        const prototype = Object.getPrototypeOf(fg) as { constructor?: unknown } | null;
+        const ctor = prototype === null ? undefined : prototype.constructor;
+        if (typeof ctor === "function") {
+          return new (ctor as new (r: number, g: number, b: number, a: number) => unknown)(
+            r * 0.85,
+            g * 0.85,
+            b * 0.85,
+            a,
+          );
+        }
+      }
+    }
+  } catch {
+    // diagnostics are best-effort
   }
   try {
-    node.add(child);
-    return true;
+    return RGBA.fromInts(150, 150, 150, 255);
   } catch {
-    return false;
+    return { r: 150, g: 150, b: 150, a: 255 };
+  }
+}
+
+function appendStamp(node: RenderNode, child: TextStamp): { start: number; count: number } | null {
+  if (node.add === undefined) {
+    return null;
+  }
+  const before = textChildList(node).length;
+  try {
+    node.add(child);
+    const list = textChildList(node);
+    const index = list.indexOf(child);
+    return { start: index >= 0 ? index : before, count: 1 };
+  } catch {
+    return null;
   }
 }
 
@@ -282,9 +337,63 @@ function referencesOtherMessage(
 export function createAdapter(deps: AdapterDeps): Adapter {
   let failed = false;
   const store = getStampStore();
-  const stamps = store.stamped;
-  let userStamped = new WeakSet<object>();
-  let footerStamped = new WeakSet<object>();
+
+  const clearStamps = (resetDedupe = true): void => {
+    const tracked = new Map<RenderNode, Array<{ start: number; count: number }>>();
+    for (const entry of store.inserted) {
+      const entries = tracked.get(entry.leaf) ?? [];
+      entries.push({ start: entry.start, count: entry.count });
+      tracked.set(entry.leaf, entries);
+    }
+    for (const [leaf, entries] of tracked) {
+      entries.sort((left, right) => right.start - left.start);
+      for (const entry of entries) {
+        try {
+          const children = textChildList(leaf);
+          if (children.length < entry.start + entry.count) {
+            continue;
+          }
+          const kept = children.slice(0, entry.start).concat(children.slice(entry.start + entry.count));
+          let cleared = false;
+          try {
+            leaf.clear?.();
+            cleared = typeof leaf.clear === "function";
+          } catch {
+            cleared = false;
+          }
+          if (!cleared) {
+            try {
+              (leaf as unknown as Record<string, unknown>).children = kept;
+            } catch {
+              // stale or detached nodes are ignored
+            }
+            continue;
+          }
+          for (const child of kept) {
+            try {
+              leaf.add?.(child);
+            } catch {
+              // stale or detached nodes are ignored
+            }
+          }
+        } catch {
+          // stale or detached nodes are ignored
+        }
+      }
+    }
+    store.inserted.length = 0;
+    if (resetDedupe) {
+      store.userStamped = new WeakSet<object>();
+      store.footerStamped = new WeakSet<object>();
+      store.stamped.clear();
+      store.signature = null;
+    }
+  };
+
+  const setEnabled = (enabled: boolean): void => {
+    store.enabled = enabled;
+    store.signature = null;
+  };
 
   const fail = (error: unknown): void => {
     if (failed) {
@@ -319,28 +428,33 @@ export function createAdapter(deps: AdapterDeps): Adapter {
     if (leaf === null) {
       return;
     }
-    if (userStamped.has(leaf) || stamps.has(`u:${sessionID}:${message.id}`)) {
+    if (store.userStamped.has(leaf) || store.stamped.has(`u:${sessionID}:${message.id}`)) {
       return;
     }
     const value = textFor(ms, config, now) + USER_SUFFIX;
     const first = textChildList(leaf)[0];
-    const fg = stampColor();
-    const place = (child: TextStamp): boolean => {
+    const fg = stampColor(leaf);
+    const place = (child: TextStamp): { start: number; count: number } | null => {
       try {
         if (first !== undefined && leaf.insertBefore !== undefined) {
           leaf.insertBefore(child, first);
-          return true;
+          const list = textChildList(leaf);
+          const index = list.indexOf(child);
+          return { start: index >= 0 ? index : 0, count: 1 };
         }
       } catch {
-        return false;
+        return null;
       }
-      return addStamp(leaf, child);
+      return appendStamp(leaf, child);
     };
-    if (!place(stampValue(value, fg)) && !place(value)) {
+    const styled = stampValue(value, fg);
+    const placement = place(styled) ?? place(value);
+    if (placement === null) {
       return;
     }
-    userStamped.add(leaf);
-    stamps.add(`u:${sessionID}:${message.id}`);
+    store.inserted.push({ leaf, start: placement.start, count: placement.count });
+    store.userStamped.add(leaf);
+    store.stamped.add(`u:${sessionID}:${message.id}`);
   };
 
   const applyAssistant = (
@@ -392,20 +506,23 @@ export function createAdapter(deps: AdapterDeps): Adapter {
     if (leaf === null || leaf.add === undefined) {
       return;
     }
-    if (footerStamped.has(leaf) || stamps.has(`a:${sessionID}:${message.id}`)) {
+    if (store.footerStamped.has(leaf) || store.stamped.has(`a:${sessionID}:${message.id}`)) {
       return;
     }
     const value = SEPARATOR + textFor(ms, config, now);
-    const fg = stampColor();
-    if (!addStamp(leaf, stampValue(value, fg)) && !addStamp(leaf, value)) {
+    const fg = stampColor(leaf);
+    const styled = stampValue(value, fg);
+    const placement = appendStamp(leaf, styled) ?? appendStamp(leaf, value);
+    if (placement === null) {
       return;
     }
-    footerStamped.add(leaf);
-    stamps.add(`a:${sessionID}:${message.id}`);
+    store.inserted.push({ leaf, start: placement.start, count: placement.count });
+    store.footerStamped.add(leaf);
+    store.stamped.add(`a:${sessionID}:${message.id}`);
   };
 
   const update = (sessionID: string, root: RenderNode, messages: readonly TimelineMessage[]): void => {
-    if (failed) {
+    if (failed || !store.enabled) {
       return;
     }
     const signature = signatureOf(sessionID, messages);
@@ -431,5 +548,5 @@ export function createAdapter(deps: AdapterDeps): Adapter {
 
   const dispose = (): void => {};
 
-  return { update, dispose };
+  return { update, setEnabled, clearStamps, dispose };
 }
