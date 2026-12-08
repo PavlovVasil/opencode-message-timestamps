@@ -14,8 +14,6 @@ export const DEFAULT_CONFIG: Config = Object.freeze({
   showSeconds: true,
 });
 
-export const CONFIG_KEY = "messageTimestamps";
-
 export function validateConfig(input: unknown): Config {
   const config: Config = { ...DEFAULT_CONFIG };
   if (typeof input !== "object" || input === null) {

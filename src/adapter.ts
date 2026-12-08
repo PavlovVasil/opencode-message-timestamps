@@ -30,7 +30,7 @@ export type AdapterDeps = {
 };
 
 export type Adapter = {
-  update(root: RenderNode, messages: readonly TimelineMessage[]): void;
+  update(sessionID: string, root: RenderNode, messages: readonly TimelineMessage[]): void;
   dispose(): void;
 };
 
@@ -38,6 +38,13 @@ type Placement = {
   node: RenderNode;
   parent: RenderNode;
 };
+
+type InsertPoint = {
+  container: RenderNode;
+  anchor: RenderNode;
+};
+
+const DAY_MS = 86_400_000;
 
 function isRenderNode(value: unknown): value is RenderNode {
   return typeof value === "object" && value !== null;
@@ -60,28 +67,54 @@ function positive(value: number | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }
 
-function isTextLeaf(child: unknown): boolean {
-  return isRenderNode(child) && childList(child).length === 0;
-}
-
+// A node carries text only through string children; childless renderables are containers.
 function holdsText(node: RenderNode): boolean {
-  return childList(node).some((child) => typeof child === "string" || isTextLeaf(child));
+  return childList(node).some((child) => typeof child === "string");
 }
 
-// Descends single-child wrappers until the node that directly carries text
-function deepestContainer(node: RenderNode): RenderNode {
-  let current = node;
+function textChild(node: RenderNode): RenderNode | null {
+  for (const child of childList(node)) {
+    if (isRenderNode(child) && holdsText(child)) {
+      return child;
+    }
+  }
+  return null;
+}
+
+// User text sits under single-child wrappers; the stamp is a sibling before the text node.
+function findUserInsertPoint(row: RenderNode): InsertPoint | null {
+  let current = row;
+  for (;;) {
+    const anchor = textChild(current);
+    if (anchor !== null) {
+      return { container: current, anchor };
+    }
+    const children = childList(current);
+    if (children.length !== 1) {
+      return null;
+    }
+    const child = children[0];
+    if (!isRenderNode(child) || childList(child).length === 0) {
+      return null;
+    }
+    current = child;
+  }
+}
+
+// Assistant footer is the deepest node on a single-child chain that carries text.
+function findAssistantContainer(row: RenderNode): RenderNode | null {
+  let current = row;
   for (;;) {
     if (holdsText(current)) {
       return current;
     }
     const children = childList(current);
     if (children.length !== 1) {
-      return current;
+      return null;
     }
     const child = children[0];
     if (!isRenderNode(child) || childList(child).length === 0) {
-      return current;
+      return null;
     }
     current = child;
   }
@@ -108,8 +141,66 @@ function findNode(root: RenderNode, predicate: (node: RenderNode) => boolean): R
   return null;
 }
 
-function signatureOf(messages: readonly TimelineMessage[]): string {
-  let signature = "";
+function findLastNode(root: RenderNode, predicate: (node: RenderNode) => boolean): RenderNode | null {
+  let match: RenderNode | null = null;
+  const stack: RenderNode[] = [root];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) {
+      return match;
+    }
+    if (predicate(current)) {
+      match = current;
+    }
+    const children = childList(current);
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      const child = children[index];
+      if (isRenderNode(child)) {
+        stack.push(child);
+      }
+    }
+  }
+  return match;
+}
+
+function isAttached(placement: Placement): boolean {
+  if (placement.parent.getChildren !== undefined) {
+    const children = placement.parent.getChildren();
+    if (Array.isArray(children)) {
+      return children.includes(placement.node);
+    }
+  }
+  return childList(placement.parent).includes(placement.node);
+}
+
+function destroyNode(node: RenderNode): void {
+  try {
+    node.destroy?.();
+  } catch {
+    // node teardown is best-effort
+  }
+}
+
+function insertNode(container: RenderNode, node: RenderNode, anchor: RenderNode | null): boolean {
+  try {
+    if (anchor !== null && container.insertBefore !== undefined) {
+      container.insertBefore(node, anchor);
+      return true;
+    }
+    if (container.add !== undefined) {
+      container.add(node);
+      return true;
+    }
+  } catch (error) {
+    destroyNode(node);
+    throw error;
+  }
+  destroyNode(node);
+  return false;
+}
+
+function signatureOf(messages: readonly TimelineMessage[], dayBucket: number): string {
+  let signature = `${dayBucket};`;
   for (const message of messages) {
     const ms = message.role === "user" ? positive(message.time?.created) : positive(message.time?.completed);
     signature += `${message.id}:${message.role}:${ms ?? "-"};`;
@@ -119,6 +210,8 @@ function signatureOf(messages: readonly TimelineMessage[]): string {
 
 export function createAdapter(deps: AdapterDeps): Adapter {
   const placements = new Map<string, Placement>();
+  let sessionID: string | null = null;
+  let dayBucket: number | null = null;
   let signature: string | null = null;
   let failed = false;
 
@@ -129,11 +222,7 @@ export function createAdapter(deps: AdapterDeps): Adapter {
       } catch {
         // host teardown is best-effort
       }
-      try {
-        placement.node.destroy?.();
-      } catch {
-        // host teardown is best-effort
-      }
+      destroyNode(placement.node);
     }
     placements.clear();
   };
@@ -147,15 +236,27 @@ export function createAdapter(deps: AdapterDeps): Adapter {
     deps.onError?.(error);
   };
 
-  const textFor = (ms: number, config: Config): string =>
-    formatTimestamp(ms, { showDate: config.showDate, showSeconds: config.showSeconds }, deps.now?.());
+  const textFor = (ms: number, config: Config, now: number): string =>
+    formatTimestamp(ms, { showDate: config.showDate, showSeconds: config.showSeconds }, now);
 
-  const applyUser = (root: RenderNode, message: TimelineMessage, config: Config): void => {
+  const reserve = (id: string): boolean => {
+    const existing = placements.get(id);
+    if (existing === undefined) {
+      return true;
+    }
+    if (isAttached(existing)) {
+      return false;
+    }
+    placements.delete(id);
+    return true;
+  };
+
+  const applyUser = (root: RenderNode, message: TimelineMessage, config: Config, now: number): void => {
     if (!isEnabled(config, "user")) {
       return;
     }
     const id = `message-timestamp:user:${message.id}`;
-    if (placements.has(id)) {
+    if (!reserve(id)) {
       return;
     }
     const ms = positive(message.time?.created);
@@ -166,28 +267,23 @@ export function createAdapter(deps: AdapterDeps): Adapter {
     if (row === null) {
       return;
     }
-    const container = deepestContainer(row);
-    const anchor = childList(container)[0];
-    if (anchor === undefined) {
+    const point = findUserInsertPoint(row);
+    if (point === null) {
       return;
     }
-    const node = deps.createNode(id, textFor(ms, config), deps.getColor());
-    if (container.insertBefore !== undefined) {
-      container.insertBefore(node, anchor);
-    } else if (container.add !== undefined) {
-      container.add(node);
-    } else {
+    const node = deps.createNode(id, textFor(ms, config, now), deps.getColor());
+    if (!insertNode(point.container, node, point.anchor)) {
       return;
     }
-    placements.set(id, { node, parent: container });
+    placements.set(id, { node, parent: point.container });
   };
 
-  const applyAssistant = (root: RenderNode, message: TimelineMessage, config: Config): void => {
+  const applyAssistant = (root: RenderNode, message: TimelineMessage, config: Config, now: number): void => {
     if (!isEnabled(config, "assistant")) {
       return;
     }
     const id = `message-timestamp:assistant:${message.id}`;
-    if (placements.has(id)) {
+    if (!reserve(id)) {
       return;
     }
     const ms = positive(message.time?.completed);
@@ -195,29 +291,45 @@ export function createAdapter(deps: AdapterDeps): Adapter {
       return;
     }
     const prefix = `session-part:${message.id}:`;
+    // Only the last part row renders the footer, so it wins over earlier part rows.
     const row =
-      findNode(root, (node) => node.id === message.id) ??
-      findNode(root, (node) => typeof node.id === "string" && node.id.startsWith(prefix));
+      findLastNode(root, (node) => typeof node.id === "string" && node.id.startsWith(prefix)) ??
+      findNode(root, (node) => node.id === message.id);
     if (row === null) {
       return;
     }
-    const container = deepestContainer(row);
-    if (childList(container).length === 0) {
+    const container = findAssistantContainer(row);
+    if (container === null || container.add === undefined) {
       return;
     }
-    const node = deps.createNode(id, textFor(ms, config), deps.getColor());
-    if (container.add === undefined) {
-      return;
+    const node = deps.createNode(id, textFor(ms, config, now), deps.getColor());
+    try {
+      container.add(" · ");
+      container.add(node);
+    } catch (error) {
+      destroyNode(node);
+      throw error;
     }
-    container.add(node);
     placements.set(id, { node, parent: container });
   };
 
-  const update = (root: RenderNode, messages: readonly TimelineMessage[]): void => {
+  const update = (nextSessionID: string, root: RenderNode, messages: readonly TimelineMessage[]): void => {
+    if (nextSessionID !== sessionID) {
+      sessionID = nextSessionID;
+      clear();
+      signature = null;
+      failed = false;
+    }
     if (failed) {
       return;
     }
-    const next = signatureOf(messages);
+    const now = deps.now?.() ?? Date.now();
+    const bucket = Math.floor(now / DAY_MS);
+    if (dayBucket !== bucket) {
+      dayBucket = bucket;
+      clear();
+    }
+    const next = signatureOf(messages, bucket);
     if (next === signature) {
       return;
     }
@@ -226,9 +338,9 @@ export function createAdapter(deps: AdapterDeps): Adapter {
       const config = deps.getConfig();
       for (const message of messages) {
         if (message.role === "user") {
-          applyUser(root, message, config);
+          applyUser(root, message, config, now);
         } else {
-          applyAssistant(root, message, config);
+          applyAssistant(root, message, config, now);
         }
       }
     } catch (error) {

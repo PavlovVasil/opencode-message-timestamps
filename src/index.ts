@@ -2,7 +2,7 @@ import { Plugin } from "@opencode/plugin/tui";
 import { TextNodeRenderable } from "@opentui/core";
 import { createAdapter } from "./adapter";
 import type { Adapter, RenderNode, TimelineMessage } from "./adapter";
-import { CONFIG_KEY, validateConfig } from "./config";
+import { validateConfig } from "./config";
 
 function sessionIDFromRoute(route: unknown): string | null {
   if (typeof route !== "object" || route === null) {
@@ -89,7 +89,7 @@ export default Plugin.define({
     let onFrame: (() => Promise<void>) | null = null;
 
     try {
-      const config = validateConfig((context.options as Readonly<Record<string, unknown>>)[CONFIG_KEY]);
+      const config = validateConfig((context.options ?? undefined) as unknown);
       adapter = createAdapter({
         createNode: (id, text, color) => {
           const node = new TextNodeRenderable({ id, fg: color });
@@ -107,7 +107,7 @@ export default Plugin.define({
           if (sessionID === null) {
             return;
           }
-          adapter?.update(rootNode(), toTimeline(context.data.session.message.list(sessionID)));
+          adapter?.update(sessionID, rootNode(), toTimeline(context.data.session.message.list(sessionID)));
         } catch {
           notify();
         }

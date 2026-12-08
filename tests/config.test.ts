@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CONFIG_KEY, DEFAULT_CONFIG, isEnabled, validateConfig } from "../src/config";
+import { DEFAULT_CONFIG, isEnabled, validateConfig } from "../src/config";
 
 describe("validateConfig", () => {
   test("intoarce valorile implicite pentru intrari non-obiect", () => {
@@ -31,10 +31,6 @@ describe("validateConfig", () => {
     expect(input).toEqual({ enabled: false });
     expect(DEFAULT_CONFIG.enabled).toBe(true);
     expect(Object.isFrozen(DEFAULT_CONFIG)).toBe(true);
-  });
-
-  test("expune cheia de configurare", () => {
-    expect(CONFIG_KEY).toBe("messageTimestamps");
   });
 });
 
