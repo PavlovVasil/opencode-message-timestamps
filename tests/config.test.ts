@@ -1,0 +1,58 @@
+import { describe, expect, test } from "bun:test";
+import { CONFIG_KEY, DEFAULT_CONFIG, isEnabled, validateConfig } from "../src/config";
+
+describe("validateConfig", () => {
+  test("intoarce valorile implicite pentru intrari non-obiect", () => {
+    for (const input of [undefined, null, "text", 42, true]) {
+      expect(validateConfig(input)).toEqual(DEFAULT_CONFIG);
+    }
+  });
+
+  test("aplica doar campurile booleene prezente", () => {
+    const config = validateConfig({ showDate: false, showSeconds: false });
+    expect(config).toEqual({ ...DEFAULT_CONFIG, showDate: false, showSeconds: false });
+  });
+
+  test("ignora cheile necunoscute", () => {
+    const config = validateConfig({ enabled: false, extra: true, nested: { a: 1 } });
+    expect(config.enabled).toBe(false);
+    expect("extra" in config).toBe(false);
+    expect("nested" in config).toBe(false);
+  });
+
+  test("revine la valori implicite pentru tipuri gresite", () => {
+    const config = validateConfig({ enabled: "false", userMessages: 0, showDate: null });
+    expect(config).toEqual(DEFAULT_CONFIG);
+  });
+
+  test("nu modifica obiectul sursa sau valorile implicite", () => {
+    const input = { enabled: false };
+    validateConfig(input);
+    expect(input).toEqual({ enabled: false });
+    expect(DEFAULT_CONFIG.enabled).toBe(true);
+    expect(Object.isFrozen(DEFAULT_CONFIG)).toBe(true);
+  });
+
+  test("expune cheia de configurare", () => {
+    expect(CONFIG_KEY).toBe("messageTimestamps");
+  });
+});
+
+describe("isEnabled", () => {
+  test("tabel de adevar", () => {
+    const all = { ...DEFAULT_CONFIG };
+    expect(isEnabled(all, "user")).toBe(true);
+    expect(isEnabled(all, "assistant")).toBe(true);
+
+    expect(isEnabled({ ...all, enabled: false }, "user")).toBe(false);
+    expect(isEnabled({ ...all, enabled: false }, "assistant")).toBe(false);
+
+    expect(isEnabled({ ...all, userMessages: false }, "user")).toBe(false);
+    expect(isEnabled({ ...all, userMessages: false }, "assistant")).toBe(true);
+
+    expect(isEnabled({ ...all, assistantMessages: false }, "assistant")).toBe(false);
+    expect(isEnabled({ ...all, assistantMessages: false }, "user")).toBe(true);
+
+    expect(isEnabled({ ...all, enabled: false, userMessages: true }, "user")).toBe(false);
+  });
+});
