@@ -1,6 +1,6 @@
 {
   "name": "opencode-message-timestamps",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "exports": {
@@ -18,10 +18,8 @@
   "peerDependencies": {
     "@opentui/core": ">=0.8.0"
   },
-  "dependencies": {
-    "@opencode/plugin": "^2.4.6"
-  },
   "devDependencies": {
+    "@opencode/plugin": "^2.4.6",
     "@opentui/core": "^0.9.17",
     "bun-types": "^1.1.0",
     "typescript": "^5.0.0"

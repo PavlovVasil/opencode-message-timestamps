@@ -1,8 +1,34 @@
-import { Plugin } from "@opencode/plugin/tui";
-import { TextNodeRenderable } from "@opentui/core";
 import { createAdapter } from "./adapter";
 import type { Adapter, RenderNode, TimelineMessage } from "./adapter";
 import { validateConfig } from "./config";
+
+type ToastInput = {
+  title?: string;
+  message: string;
+  variant?: "info" | "success" | "warning" | "error";
+  duration?: number;
+  sessionID?: string;
+};
+
+type Context = {
+  options?: unknown;
+  renderer: {
+    root: unknown;
+    setFrameCallback(cb: (dt: number) => Promise<void> | void): void;
+    removeFrameCallback(cb: (dt: number) => Promise<void> | void): void;
+    requestRender(): void;
+  };
+  ui: {
+    toast: { show(input: ToastInput): void };
+    router: { current(): unknown };
+  };
+  data: { session: { message: { list(sessionID: string): readonly unknown[] } } };
+};
+
+type PluginDefinition = {
+  readonly id: string;
+  readonly setup: (context: Context) => (() => void) | void;
+};
 
 function sessionIDFromRoute(route: unknown): string | null {
   if (typeof route !== "object" || route === null) {
@@ -10,18 +36,6 @@ function sessionIDFromRoute(route: unknown): string | null {
   }
   const candidate = (route as Record<string, unknown>).sessionID;
   return typeof candidate === "string" && candidate.length > 0 ? candidate : null;
-}
-
-function mutedColor(theme: unknown): string {
-  if (typeof theme !== "object" || theme === null) {
-    return "";
-  }
-  const text = (theme as Record<string, unknown>).text;
-  if (typeof text !== "object" || text === null) {
-    return "";
-  }
-  const muted = (text as Record<string, unknown>).muted;
-  return typeof muted === "string" ? muted : "";
 }
 
 function timelineTime(value: unknown): { created?: number; completed?: number } {
@@ -57,9 +71,9 @@ function toTimeline(messages: readonly unknown[]): TimelineMessage[] {
   return result;
 }
 
-export default Plugin.define({
+const plugin = {
   id: "message-timestamps.tui",
-  setup(context) {
+  setup(context: Context) {
     let notified = false;
     const notify = (): void => {
       if (notified) {
@@ -87,16 +101,9 @@ export default Plugin.define({
 
     let adapter: Adapter | null = null;
     let onFrame: (() => Promise<void>) | null = null;
-
     try {
       const config = validateConfig((context.options ?? undefined) as unknown);
       adapter = createAdapter({
-        createNode: (id, text, color) => {
-          const node = new TextNodeRenderable({ id, fg: color });
-          node.add(text);
-          return node as unknown as RenderNode;
-        },
-        getColor: () => mutedColor(context.theme),
         getConfig: () => config,
         onError: () => notify(),
       });
@@ -130,4 +137,6 @@ export default Plugin.define({
       return () => {};
     }
   },
-});
+} satisfies PluginDefinition;
+
+export default plugin;
