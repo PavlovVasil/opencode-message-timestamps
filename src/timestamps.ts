@@ -16,7 +16,7 @@ function formatParts(
   }).formatToParts(ms);
 }
 
-// Valorile de data in ordinea locala, fara separatori
+// Date values in local order, without separators
 function dateValues(ms: number, options: FormatOptions): string[] {
   const fields: Intl.DateTimeFormatOptions = { year: "numeric", month: "2-digit", day: "2-digit" };
   return formatParts(ms, options, fields)
