@@ -1,11 +1,12 @@
 import { isEnabled } from "./config";
 import type { Config } from "./config";
-import { formatTimestamp } from "./timestamps";
+import { formatForWidth, formatTimestamp } from "./timestamps";
 
 export interface RenderNode {
   readonly id?: string;
   readonly children?: readonly unknown[];
   readonly fg?: string;
+  readonly width?: number;
   add?(child: unknown): unknown;
   insertBefore?(child: unknown, anchor: unknown): unknown;
   remove?(child: unknown): unknown;
@@ -45,6 +46,7 @@ type InsertPoint = {
 };
 
 const DAY_MS = 86_400_000;
+const SEPARATOR = " · ";
 
 function isRenderNode(value: unknown): value is RenderNode {
   return typeof value === "object" && value !== null;
@@ -65,6 +67,23 @@ function childList(node: RenderNode): readonly unknown[] {
 
 function positive(value: number | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function usableWidth(value: number | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+// Visible character count of the strings nested under a node.
+function textWidth(node: RenderNode): number {
+  let total = 0;
+  for (const child of childList(node)) {
+    if (typeof child === "string") {
+      total += child.length;
+    } else if (isRenderNode(child)) {
+      total += textWidth(child);
+    }
+  }
+  return total;
 }
 
 // A node carries text only through string children; childless renderables are containers.
@@ -236,8 +255,17 @@ export function createAdapter(deps: AdapterDeps): Adapter {
     deps.onError?.(error);
   };
 
-  const textFor = (ms: number, config: Config, now: number): string =>
-    formatTimestamp(ms, { showDate: config.showDate, showSeconds: config.showSeconds }, now);
+  const textFor = (ms: number, config: Config, now: number, width: number | null): string | null => {
+    const options = { showDate: config.showDate, showSeconds: config.showSeconds };
+    if (width === null) {
+      return formatTimestamp(ms, options, now);
+    }
+    const shortest = formatTimestamp(ms, { showDate: false, showSeconds: false }, now);
+    if (shortest.length > width) {
+      return null;
+    }
+    return formatForWidth(ms, { ...options, width }, now);
+  };
 
   const reserve = (id: string): boolean => {
     const existing = placements.get(id);
@@ -271,7 +299,11 @@ export function createAdapter(deps: AdapterDeps): Adapter {
     if (point === null) {
       return;
     }
-    const node = deps.createNode(id, textFor(ms, config, now), deps.getColor());
+    const text = textFor(ms, config, now, usableWidth(point.container.width));
+    if (text === null) {
+      return;
+    }
+    const node = deps.createNode(id, text, deps.getColor());
     if (!insertNode(point.container, node, point.anchor)) {
       return;
     }
@@ -302,9 +334,15 @@ export function createAdapter(deps: AdapterDeps): Adapter {
     if (container === null || container.add === undefined) {
       return;
     }
-    const node = deps.createNode(id, textFor(ms, config, now), deps.getColor());
+    const width = usableWidth(container.width);
+    const budget = width === null ? null : width - textWidth(container) - SEPARATOR.length;
+    const text = textFor(ms, config, now, budget);
+    if (text === null) {
+      return;
+    }
+    const node = deps.createNode(id, text, deps.getColor());
     try {
-      container.add(" · ");
+      container.add(SEPARATOR);
       container.add(node);
     } catch (error) {
       destroyNode(node);

@@ -60,6 +60,10 @@ function wrapper(id: string | undefined, items: unknown[]): RenderNode {
   };
 }
 
+function sized(target: RenderNode, width: number): void {
+  Object.defineProperty(target, "width", { value: width, configurable: true });
+}
+
 const ms = Date.UTC(2026, 5, 15, 12, 0, 0);
 const now = ms + 3_600_000;
 const stampOptions = { showDate: true, showSeconds: true };
@@ -141,6 +145,34 @@ describe("createAdapter user messages", () => {
     expect(errors).toHaveLength(0);
     expect(created).toHaveLength(0);
   });
+
+  test("elimina data cand containerul utilizatorului este ingust", () => {
+    const { adapter, created } = harness();
+    const { root, padded } = userTree("m1");
+    sized(padded, 8);
+    adapter.update("s1", root, [{ id: "m1", role: "user", time: { created: ms } }]);
+
+    expect(created[0].children[0]).toBe(formatTimestamp(ms, { showDate: false, showSeconds: true }, now));
+  });
+
+  test("nu adauga nimic cand nici forma scurta nu incape", () => {
+    const { adapter, created, errors } = harness();
+    const { root, text, padded } = userTree("m1");
+    sized(padded, 2);
+    adapter.update("s1", root, [{ id: "m1", role: "user", time: { created: ms } }]);
+
+    expect(errors).toHaveLength(0);
+    expect(created).toHaveLength(0);
+    expect(padded.children).toEqual([text]);
+  });
+
+  test("fara latime foloseste timestampul complet", () => {
+    const { adapter, created } = harness();
+    const { root } = userTree("m1");
+    adapter.update("s1", root, [{ id: "m1", role: "user", time: { created: ms } }]);
+
+    expect(created[0].children[0]).toBe(formatTimestamp(ms, stampOptions, now));
+  });
 });
 
 describe("createAdapter assistant messages", () => {
@@ -193,6 +225,20 @@ describe("createAdapter assistant messages", () => {
       expect(created).toHaveLength(0);
       expect(footer.children).toHaveLength(3);
     }
+  });
+
+  test("scade latimea spanurilor existente din buget", () => {
+    const { adapter, created } = harness();
+    const { root, footer } = assistantTree("a5");
+    sized(footer, 22);
+    adapter.update("s1", root, [{ id: "a5", role: "assistant", time: { created: ms, completed: ms + 1000 } }]);
+
+    expect(created).toHaveLength(1);
+    expect(created[0].children[0]).toBe(
+      formatTimestamp(ms + 1000, { showDate: false, showSeconds: true }, now),
+    );
+    expect(footer.children[3]).toBe(" · ");
+    expect(footer.children[4]).toBe(created[0]);
   });
 });
 
