@@ -2,8 +2,14 @@ import type { Plugin } from "@opencode/plugin/tui";
 import { createAdapter } from "./adapter.js";
 import type { Adapter, RenderNode, TimelineMessage } from "./adapter.js";
 import { validateConfig } from "./config.js";
+import type { Config } from "./config.js";
+import { buildSessionPanel, sessionPanelRows } from "./session-panel.js";
+import { summarizeSession } from "./session-summary.js";
+import type { SessionSummary } from "./session-summary.js";
 
 type Context = Plugin.Context;
+type SlotClaim = Parameters<Context["ui"]["slot"]>[0];
+type SlotElement = ReturnType<SlotClaim["render"]>;
 
 const FRAME_CALLBACK_KEY = Symbol.for("message-timestamps.frame-callback");
 
@@ -127,14 +133,19 @@ const plugin = {
 
     let adapter: Adapter | null = null;
     let onFrame: (() => Promise<void>) | null = null;
+    let lastSummary: SessionSummary | null = null;
+    let releaseSlot: (() => void) | null = null;
+    const now = (): number => Date.now();
 
     try {
       const config = validateConfig((context.options ?? undefined) as unknown);
       const [stamps, setStamps] = context.storage.store("message-timestamps", {
         initial: { enabled: true },
       });
+      const getConfig = (): Config => ({ ...config, enabled: config.enabled && stamps.enabled !== false });
       adapter = createAdapter({
-        getConfig: () => ({ ...config, enabled: config.enabled && stamps.enabled !== false }),
+        getConfig,
+        now,
         onError: () => notify(),
       });
       adapter.setEnabled(stamps.enabled !== false);
@@ -172,6 +183,24 @@ const plugin = {
         }));
       }
 
+      try {
+        releaseSlot = context.ui.slot({
+          append: "sidebar.content",
+          render: (): SlotElement => {
+            try {
+              return buildSessionPanel(
+                context.renderer,
+                sessionPanelRows(lastSummary, getConfig(), now()),
+              ) as unknown as SlotElement;
+            } catch {
+              return [] as unknown as SlotElement;
+            }
+          },
+        });
+      } catch {
+        notify();
+      }
+
       if (claimed && rendererKey !== null && typeof context.renderer.setFrameCallback === "function") {
         onFrame = async (): Promise<void> => {
           try {
@@ -179,7 +208,9 @@ const plugin = {
             if (sessionID === null) {
               return;
             }
-            adapter?.update(sessionID, rootNode(), toTimeline(context.data.session.message.list(sessionID)));
+            const timeline = toTimeline(context.data.session.message.list(sessionID));
+            lastSummary = summarizeSession(timeline, now());
+            adapter?.update(sessionID, rootNode(), timeline);
           } catch {
             notify();
           }
@@ -192,6 +223,8 @@ const plugin = {
 
       const registered = onFrame;
       return () => {
+        releaseSlot?.();
+        releaseSlot = null;
         if (registered !== null) {
           detach(registered);
         }
@@ -201,6 +234,8 @@ const plugin = {
         adapter?.dispose();
       };
     } catch {
+      releaseSlot?.();
+      releaseSlot = null;
       if (onFrame !== null) {
         detach(onFrame);
       }

@@ -3,6 +3,12 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 mock.module("@opentui/core", () => ({
   StyledText: class {},
   RGBA: { fromInts: () => ({}) },
+  TextRenderable: class {
+    content: string;
+    constructor(_ctx: unknown, options: { content?: string }) {
+      this.content = options.content ?? "";
+    }
+  },
 }));
 
 import plugin from "../src/index.js";
@@ -14,6 +20,17 @@ type Recorder = {
   frames: number;
   layers: number;
   slashes: string[];
+  claims: FakeClaim[];
+  released: number;
+};
+
+type FakeClaim = {
+  render: () => unknown;
+  append?: unknown;
+  prepend?: unknown;
+  before?: unknown;
+  after?: unknown;
+  replace?: unknown;
 };
 
 type FakeRenderer = {
@@ -59,6 +76,12 @@ function fakeContext(renderer: unknown, recorder: Recorder): Plugin.Context {
     ui: {
       toast: { show: (_toast: unknown) => {} },
       router: { current: () => ({}) },
+      slot: (claim: FakeClaim) => {
+        recorder.claims.push(claim);
+        return () => {
+          recorder.released += 1;
+        };
+      },
     },
     data: {
       session: { message: { list: (_sessionID: string) => [] } },
@@ -68,7 +91,7 @@ function fakeContext(renderer: unknown, recorder: Recorder): Plugin.Context {
 }
 
 function newRecorder(): Recorder {
-  return { frames: 0, layers: 0, slashes: [] };
+  return { frames: 0, layers: 0, slashes: [], claims: [], released: 0 };
 }
 
 describe("plugin setup frame callback", () => {
@@ -128,5 +151,34 @@ describe("plugin setup frame callback", () => {
     expect(recorder.layers).toBe(1);
     expect(recorder.slashes).toContain("timestamp");
     expect(recorder.frames).toBe(0);
+  });
+});
+
+describe("plugin sidebar slot", () => {
+  beforeEach(() => {
+    Reflect.deleteProperty(globalThis, FRAME_CALLBACK_KEY);
+  });
+
+  test("registers one sidebar.content claim and releases it on teardown", async () => {
+    const recorder = newRecorder();
+    const cleanup = plugin.setup(fakeContext(fakeRenderer(recorder), recorder));
+
+    expect(recorder.claims).toHaveLength(1);
+    const claim = recorder.claims[0];
+    expect(claim.append).toBe("sidebar.content");
+    expect(claim.prepend).toBeUndefined();
+    expect(claim.before).toBeUndefined();
+    expect(claim.after).toBeUndefined();
+    expect(claim.replace).toBeUndefined();
+
+    cleanup();
+    expect(recorder.released).toBe(1);
+  });
+
+  test("the slot render returns an empty array before any session loads", async () => {
+    const recorder = newRecorder();
+    plugin.setup(fakeContext(fakeRenderer(recorder), recorder));
+
+    expect(recorder.claims[0].render()).toEqual([]);
   });
 });
