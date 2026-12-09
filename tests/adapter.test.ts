@@ -771,6 +771,27 @@ describe("createAdapter real placement", () => {
     expect(footerLeaf.items).toEqual(["2.0s"]);
   });
 
+  for (const completed of [1e300, Number.NaN, Number.POSITIVE_INFINITY]) {
+    test(`out-of-range completion (${String(completed)}) is skipped without disabling the adapter`, () => {
+      const { adapter, errors } = harness();
+      const bad = assistantTree("a1");
+      expect(() =>
+        adapter.update("s1", bad.root, [
+          { id: "a1", role: "assistant", time: { created: ms, completed } },
+        ]),
+      ).not.toThrow();
+      expect(errors).toHaveLength(0);
+      expect(bad.footerLeaf.items).toEqual(["2.0s"]);
+
+      const good = assistantTree("a1");
+      adapter.update("s2", good.root, [
+        { id: "a1", role: "assistant", time: { created: ms, completed: ms + 1000 } },
+      ]);
+      expect(errors).toHaveLength(0);
+      expect(good.footerLeaf.items).toEqual(["2.0s", " · " + formatted(ms + 1000)]);
+    });
+  }
+
   test("malformed pre-seeded store is replaced and update keeps working", () => {
     const key = Symbol.for("message-timestamps.stamps");
     Object.defineProperty(globalThis, key, {

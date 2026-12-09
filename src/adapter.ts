@@ -217,8 +217,15 @@ function textChildList(node: RenderNode): readonly unknown[] {
   return [];
 }
 
+const MAX_DATE_MS = 8.64e15;
+
 function positive(value: number | undefined): number | null {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+  return typeof value === "number" &&
+    Number.isFinite(value) &&
+    value > 0 &&
+    Math.abs(value) <= MAX_DATE_MS
+    ? value
+    : null;
 }
 
 // Only TextRenderable exposes getTextChildren; boxes may own a children array too.

@@ -5,6 +5,30 @@ import { validateConfig } from "./config.js";
 
 type Context = Plugin.Context;
 
+const FRAME_CALLBACK_KEY = Symbol.for("message-timestamps.frame-callback");
+
+function claimFrameCallback(): boolean {
+  const descriptor: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(globalThis, FRAME_CALLBACK_KEY);
+  if (descriptor !== undefined && descriptor.value === true) {
+    return false;
+  }
+  try {
+    Object.defineProperty(globalThis, FRAME_CALLBACK_KEY, {
+      value: true,
+      configurable: true,
+      enumerable: false,
+      writable: true,
+    });
+  } catch {
+    // A hostile slot must not block the first registration.
+  }
+  return true;
+}
+
+function releaseFrameCallbackClaim(): void {
+  Reflect.deleteProperty(globalThis, FRAME_CALLBACK_KEY);
+}
+
 function sessionIDFromRoute(route: unknown): string | null {
   if (typeof route !== "object" || route === null) {
     return null;
@@ -49,6 +73,9 @@ function toTimeline(messages: readonly unknown[]): TimelineMessage[] {
 const plugin = {
   id: "message-timestamps.tui",
   setup(context: Context) {
+    if (!claimFrameCallback()) {
+      return () => {};
+    }
     let notified = false;
     const notify = (): void => {
       if (notified) {
@@ -146,6 +173,7 @@ const plugin = {
         detach(onFrame);
       }
       adapter?.dispose();
+      releaseFrameCallbackClaim();
       notify();
       return () => {};
     }
