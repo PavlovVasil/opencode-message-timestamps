@@ -1,8 +1,10 @@
-import { TextRenderable } from "@opentui/core";
+import { BoxRenderable, TextRenderable } from "@opentui/core";
 import type { RenderContext } from "@opentui/core";
 import type { Config } from "./config.js";
 import { formatElapsed } from "./session-summary.js";
 import type { SessionSummary } from "./session-summary.js";
+
+const TITLE = "Session Timestamp";
 
 function clock(ms: number): string {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -12,9 +14,13 @@ export function sessionPanelRows(summary: SessionSummary | null, config: Config,
   if (summary === null || !config.showSessionPanel) {
     return [];
   }
+  const header = config.panelCollapsed ? `${TITLE} ▸` : `${TITLE} ▾`;
+  if (config.panelCollapsed) {
+    return [header];
+  }
   const age = formatElapsed(Math.max(0, now - summary.lastActivityAt));
   return [
-    "Session",
+    header,
     `Started  ${clock(summary.startedAt)}`,
     `Last     ${clock(summary.lastActivityAt)} (${age} ago)`,
     `Duration ${formatElapsed(summary.elapsedMs)}`,
@@ -23,34 +29,43 @@ export function sessionPanelRows(summary: SessionSummary | null, config: Config,
 
 export type PanelText = { content: string };
 
+export type PanelBox = { add?(child: unknown): void };
+
 export type SessionPanel = { readonly nodes: unknown[]; update(rows: readonly string[]): void };
 
-const PANEL_LINES = 4;
+export type SessionPanelOptions = {
+  onToggle: () => void;
+  createBox?: (renderer: RenderContext, onMouseDown: () => void) => PanelBox;
+  createText?: (renderer: RenderContext) => PanelText;
+};
 
-const defaultCreateText = (renderer: RenderContext, content: string): PanelText =>
-  new TextRenderable(renderer, { content }) as unknown as PanelText;
+const defaultCreateBox = (renderer: RenderContext, onMouseDown: () => void): PanelBox =>
+  new BoxRenderable(renderer, { flexDirection: "column", gap: 0, onMouseDown }) as unknown as PanelBox;
 
-export function createSessionPanel(
-  renderer: RenderContext,
-  createText: (renderer: RenderContext, content: string) => PanelText = defaultCreateText,
-): SessionPanel {
-  const nodes: PanelText[] = [];
+const defaultCreateText = (renderer: RenderContext): PanelText =>
+  new TextRenderable(renderer, { content: "" }) as unknown as PanelText;
+
+export function createSessionPanel(renderer: RenderContext, options: SessionPanelOptions): SessionPanel {
+  const onMouseDown = (): void => options.onToggle();
+  let box: PanelBox | null = null;
+  let text: PanelText | null = null;
   try {
-    for (let index = 0; index < PANEL_LINES; index += 1) {
-      nodes.push(createText(renderer, ""));
-    }
+    box = (options.createBox ?? defaultCreateBox)(renderer, onMouseDown);
+    text = (options.createText ?? defaultCreateText)(renderer);
+    box.add?.(text);
   } catch {
     // a broken renderer must not break registration
   }
   return {
-    nodes: nodes as unknown[],
+    nodes: box === null ? [] : [box as unknown],
     update(rows: readonly string[]): void {
+      if (text === null) {
+        return;
+      }
       try {
-        for (let index = 0; index < nodes.length; index += 1) {
-          const next = index < rows.length ? rows[index] : "";
-          if (nodes[index].content !== next) {
-            nodes[index].content = next;
-          }
+        const content = rows.length === 0 ? "" : rows.join("\n");
+        if (text.content !== content) {
+          text.content = content;
         }
       } catch {
         // a hostile node must not break the frame

@@ -1,8 +1,21 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 mock.module("@opentui/core", () => ({
   StyledText: class {},
   RGBA: { fromInts: () => ({}) },
+  BoxRenderable: class {
+    options: { flexDirection: string; gap: number; onMouseDown: () => void };
+    children: unknown[] = [];
+    constructor(_ctx: unknown, options: { flexDirection: string; gap: number; onMouseDown: () => void }) {
+      this.options = options;
+    }
+    add(child: unknown): void {
+      this.children.push(child);
+    }
+  },
   TextRenderable: class {
     content: string;
     constructor(_ctx: unknown, options: { content?: string }) {
@@ -13,6 +26,7 @@ mock.module("@opentui/core", () => ({
 
 import plugin from "../src/index.js";
 import type { Plugin } from "@opencode/plugin/tui";
+import { loadSettingsFile } from "../src/settings-file.js";
 
 const FRAME_CALLBACK_KEY = Symbol.for("message-timestamps.frame-callback");
 
@@ -22,6 +36,8 @@ type Recorder = {
   slashes: string[];
   claims: FakeClaim[];
   released: number;
+  callbacks: Array<() => Promise<void>>;
+  toasts: string[];
 };
 
 type FakeClaim = {
@@ -42,20 +58,27 @@ type FakeRenderer = {
 
 type LayerShape = { commands?: ReadonlyArray<{ slash?: { name?: string } }> };
 
+type ContextOptions = {
+  settingsPath?: string;
+  options?: unknown;
+};
+
 function fakeRenderer(recorder: Recorder, withFrameCallback = true): FakeRenderer {
   const renderer: FakeRenderer = { root: {}, requestRender: () => {} };
   if (withFrameCallback) {
-    renderer.setFrameCallback = (_callback: () => Promise<void>) => {
+    renderer.setFrameCallback = (callback: () => Promise<void>) => {
       recorder.frames += 1;
+      recorder.callbacks.push(callback);
     };
     renderer.removeFrameCallback = (_callback: () => Promise<void>) => {};
   }
   return renderer;
 }
 
-function fakeContext(renderer: unknown, recorder: Recorder): Plugin.Context {
+function fakeContext(renderer: unknown, recorder: Recorder, extra: ContextOptions = {}): Plugin.Context {
   const context = {
-    options: {},
+    options: extra.options ?? {},
+    settingsPath: extra.settingsPath,
     renderer,
     storage: {
       store: (_name: string, _options: unknown) => [
@@ -74,8 +97,12 @@ function fakeContext(renderer: unknown, recorder: Recorder): Plugin.Context {
       },
     },
     ui: {
-      toast: { show: (_toast: unknown) => {} },
-      router: { current: () => ({}) },
+      toast: {
+        show: (toast: { message?: string }) => {
+          recorder.toasts.push(toast.message ?? "");
+        },
+      },
+      router: { current: () => ({ sessionID: "session-1" }) },
       slot: (claim: FakeClaim) => {
         recorder.claims.push(claim);
         return () => {
@@ -84,14 +111,34 @@ function fakeContext(renderer: unknown, recorder: Recorder): Plugin.Context {
       },
     },
     data: {
-      session: { message: { list: (_sessionID: string) => [] } },
+      session: {
+        message: {
+          list: (_sessionID: string) => [{ id: "m1", role: "user", time: { created: Date.now() } }],
+        },
+      },
     },
   };
   return context as unknown as Plugin.Context;
 }
 
 function newRecorder(): Recorder {
-  return { frames: 0, layers: 0, slashes: [], claims: [], released: 0 };
+  return { frames: 0, layers: 0, slashes: [], claims: [], released: 0, callbacks: [], toasts: [] };
+}
+
+type FakeBox = { options: { onMouseDown: () => void }; children: Array<{ content: string }> };
+
+function panelBox(recorder: Recorder): FakeBox {
+  const nodes = recorder.claims[0].render() as unknown[];
+  return nodes[0] as FakeBox;
+}
+
+function panelContent(recorder: Recorder): string {
+  const box = panelBox(recorder);
+  return box.children[0]?.content ?? "";
+}
+
+function tempSettings(name: string): string {
+  return join(tmpdir(), `mt-index-${name}-${Date.now()}-${Math.random().toString(16).slice(2)}.json`);
 }
 
 describe("plugin setup frame callback", () => {
@@ -175,13 +222,84 @@ describe("plugin sidebar slot", () => {
     expect(recorder.released).toBe(1);
   });
 
-  test("the slot render returns four stable nodes before any session loads", async () => {
+  test("the slot render returns one stable box before any session loads", async () => {
     const recorder = newRecorder();
     plugin.setup(fakeContext(fakeRenderer(recorder), recorder));
 
     const nodes = recorder.claims[0].render() as unknown[];
     expect(Array.isArray(nodes)).toBe(true);
-    expect(nodes).toHaveLength(4);
+    expect(nodes).toHaveLength(1);
     expect(nodes).toEqual(recorder.claims[0].render() as unknown[]);
+    expect(panelContent(recorder)).toBe("");
+  });
+});
+
+describe("plugin settings wiring", () => {
+  beforeEach(() => {
+    Reflect.deleteProperty(globalThis, FRAME_CALLBACK_KEY);
+  });
+
+  const runFrame = async (recorder: Recorder): Promise<void> => {
+    await recorder.callbacks[0]();
+  };
+
+  test("the settings file overrides plugin options", async () => {
+    const settingsPath = tempSettings("file-wins");
+    writeFileSync(settingsPath, JSON.stringify({ panelCollapsed: true }));
+    const recorder = newRecorder();
+    plugin.setup(fakeContext(fakeRenderer(recorder), recorder, { settingsPath, options: { panelCollapsed: false } }));
+
+    await runFrame(recorder);
+
+    expect(panelContent(recorder)).toContain("Session Timestamp ▸");
+  });
+
+  test("plugin options are used when the settings file is absent", async () => {
+    const recorder = newRecorder();
+    const settingsPath = tempSettings("missing");
+    plugin.setup(fakeContext(fakeRenderer(recorder), recorder, { settingsPath, options: { panelCollapsed: true } }));
+
+    await runFrame(recorder);
+
+    expect(panelContent(recorder)).toContain("Session Timestamp ▸");
+  });
+
+  test("a malformed settings file loads the defaults", async () => {
+    const settingsPath = tempSettings("malformed");
+    writeFileSync(settingsPath, "{ not json");
+    const recorder = newRecorder();
+    plugin.setup(fakeContext(fakeRenderer(recorder), recorder, { settingsPath, options: { panelCollapsed: true } }));
+
+    await runFrame(recorder);
+
+    expect(panelContent(recorder)).toContain("Session Timestamp ▾");
+  });
+
+  test("clicking the panel flips, saves and re-renders", async () => {
+    const settingsPath = tempSettings("toggle");
+    writeFileSync(settingsPath, JSON.stringify({ panelCollapsed: false }));
+    const recorder = newRecorder();
+    plugin.setup(fakeContext(fakeRenderer(recorder), recorder, { settingsPath }));
+
+    panelBox(recorder).options.onMouseDown();
+    expect(loadSettingsFile(settingsPath).panelCollapsed).toBe(true);
+
+    await runFrame(recorder);
+    expect(panelContent(recorder)).toContain("Session Timestamp ▸");
+
+    panelBox(recorder).options.onMouseDown();
+    expect(loadSettingsFile(settingsPath).panelCollapsed).toBe(false);
+  });
+
+  test("a failed save notifies and keeps the previous state", async () => {
+    const settingsPath = mkdtempSync(join(tmpdir(), "mt-index-dir-"));
+    const recorder = newRecorder();
+    plugin.setup(fakeContext(fakeRenderer(recorder), recorder, { settingsPath }));
+
+    panelBox(recorder).options.onMouseDown();
+
+    expect(recorder.toasts).toHaveLength(1);
+    await runFrame(recorder);
+    expect(panelContent(recorder)).toContain("Session Timestamp ▾");
   });
 });

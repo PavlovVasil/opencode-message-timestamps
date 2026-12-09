@@ -1,9 +1,12 @@
 import type { Plugin } from "@opencode/plugin/tui";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { createAdapter } from "./adapter.js";
 import type { Adapter, RenderNode, TimelineMessage } from "./adapter.js";
 import { validateConfig } from "./config.js";
 import type { Config } from "./config.js";
 import { createSessionPanel, sessionPanelRows } from "./session-panel.js";
+import { loadSettingsFile, resolveSettingsPath, saveSettingsFile } from "./settings-file.js";
 import { summarizeSession } from "./session-summary.js";
 import type { SessionSummary } from "./session-summary.js";
 
@@ -139,7 +142,12 @@ const plugin = {
     const now = (): number => Date.now();
 
     try {
-      const config = validateConfig((context.options ?? undefined) as unknown);
+      const settingsPath =
+        (context as Context & { settingsPath?: string }).settingsPath ??
+        resolveSettingsPath(process.env, process.platform, homedir());
+      let config: Config = existsSync(settingsPath)
+        ? loadSettingsFile(settingsPath)
+        : validateConfig((context.options ?? undefined) as unknown);
       const [stamps, setStamps] = context.storage.store("message-timestamps", {
         initial: { enabled: true },
       });
@@ -185,7 +193,21 @@ const plugin = {
       }
 
       try {
-        panel = createSessionPanel(context.renderer);
+        panel = createSessionPanel(context.renderer, {
+          onToggle: () => {
+            config.panelCollapsed = !config.panelCollapsed;
+            if (saveSettingsFile(settingsPath, config) === null) {
+              config.panelCollapsed = !config.panelCollapsed;
+              notify();
+              return;
+            }
+            try {
+              context.renderer.requestRender();
+            } catch {
+              // renderer may already be torn down
+            }
+          },
+        });
         releaseSlot = context.ui.slot({
           append: "sidebar.content",
           render: (): SlotElement => panel?.nodes as unknown as SlotElement,
@@ -203,7 +225,7 @@ const plugin = {
             }
             const timeline = toTimeline(context.data.session.message.list(sessionID));
             lastSummary = summarizeSession(timeline, now());
-            panel?.update(sessionPanelRows(lastSummary, getConfig(), now()));
+            panel?.update(sessionPanelRows(lastSummary, config, now()));
             adapter?.update(sessionID, rootNode(), timeline);
           } catch {
             notify();

@@ -5,6 +5,7 @@ export type Config = {
   showDate: boolean;
   showSeconds: boolean;
   showSessionPanel: boolean;
+  panelCollapsed: boolean;
 };
 
 export const DEFAULT_CONFIG: Config = Object.freeze({
@@ -14,6 +15,7 @@ export const DEFAULT_CONFIG: Config = Object.freeze({
   showDate: true,
   showSeconds: true,
   showSessionPanel: true,
+  panelCollapsed: false,
 });
 
 export function validateConfig(input: unknown): Config {

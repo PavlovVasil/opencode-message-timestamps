@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { RenderContext } from "@opentui/core";
 import { DEFAULT_CONFIG } from "../src/config.js";
 import { createSessionPanel, sessionPanelRows } from "../src/session-panel.js";
-import type { PanelText } from "../src/session-panel.js";
+import type { PanelBox, PanelText, SessionPanelOptions } from "../src/session-panel.js";
 
 const localTime = (ms: number): string =>
   new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -19,14 +19,19 @@ describe("sessionPanelRows", () => {
     expect(sessionPanelRows(summary, { ...DEFAULT_CONFIG, showSessionPanel: false }, now)).toEqual([]);
   });
 
-  test("renders four lines with start, last activity and duration", () => {
+  test("renders an expanded header plus start, last activity and duration", () => {
     const rows = sessionPanelRows(summary, DEFAULT_CONFIG, now);
     expect(rows).toHaveLength(4);
-    expect(rows[0]).toBe("Session");
+    expect(rows[0]).toBe("Session Timestamp ▾");
     expect(rows[1]).toContain(localTime(summary.startedAt));
     expect(rows[2]).toContain(localTime(summary.lastActivityAt));
     expect(rows[2]).toContain("(2m ago)");
     expect(rows[3]).toContain("44m");
+  });
+
+  test("renders only the collapsed header while collapsed", () => {
+    const rows = sessionPanelRows(summary, { ...DEFAULT_CONFIG, panelCollapsed: true }, now);
+    expect(rows).toEqual(["Session Timestamp ▸"]);
   });
 
   test("never shows a negative age when now is before the last activity", () => {
@@ -37,37 +42,80 @@ describe("sessionPanelRows", () => {
 
 describe("createSessionPanel", () => {
   const renderer = {} as RenderContext;
-  const stub = (_renderer: RenderContext, content: string): PanelText => ({ content });
-  const contents = (nodes: unknown[]): string[] => nodes.map((node) => (node as PanelText).content);
 
-  test("creates four empty nodes once", () => {
-    const panel = createSessionPanel(renderer, stub);
-    expect(panel.nodes).toHaveLength(4);
-    expect(contents(panel.nodes)).toEqual(["", "", "", ""]);
+  type Harness = {
+    panel: ReturnType<typeof createSessionPanel>;
+    text: PanelText;
+    handler: { current: (() => void) | null };
+  };
+
+  const panelWith = (
+    onToggle: () => void = () => {},
+    harness: Harness = { panel: {} as ReturnType<typeof createSessionPanel>, text: { content: "" }, handler: { current: null } },
+  ): ReturnType<typeof createSessionPanel> => {
+    const options: SessionPanelOptions = {
+      onToggle,
+      createBox: (_renderer: RenderContext, handler: () => void): PanelBox => {
+        harness.handler.current = handler;
+        return { add: (_child: unknown): void => {} };
+      },
+      createText: (_renderer: RenderContext): PanelText => {
+        harness.text = { content: "" };
+        return harness.text;
+      },
+    };
+    harness.panel = createSessionPanel(renderer, options);
+    return harness.panel;
+  };
+
+  const newHarness = (): Harness => ({
+    panel: {} as ReturnType<typeof createSessionPanel>,
+    text: { content: "" },
+    handler: { current: null },
   });
 
-  test("update fills rows and blanks the remaining nodes", () => {
-    const panel = createSessionPanel(renderer, stub);
+  test("creates one box holding one empty text node", () => {
+    const harness = newHarness();
+    const panel = panelWith(() => {}, harness);
+    expect(panel.nodes).toHaveLength(1);
+    expect(harness.text.content).toBe("");
+  });
+
+  test("update joins rows into the single node", () => {
+    const harness = newHarness();
+    const panel = panelWith(() => {}, harness);
     panel.update(["a", "b"]);
-    expect(contents(panel.nodes)).toEqual(["a", "b", "", ""]);
-    panel.update(["a", "b", "c", "d", "e"]);
-    expect(contents(panel.nodes)).toEqual(["a", "b", "c", "d"]);
+    expect(harness.text.content).toBe("a\nb");
+    panel.update(["Session Timestamp ▸"]);
+    expect(harness.text.content).toBe("Session Timestamp ▸");
     panel.update([]);
-    expect(contents(panel.nodes)).toEqual(["", "", "", ""]);
+    expect(harness.text.content).toBe("");
   });
 
-  test("repeated update keeps the same nodes", () => {
-    const panel = createSessionPanel(renderer, stub);
-    const first = panel.nodes.slice();
+  test("repeated update keeps the same node", () => {
+    const panel = panelWith();
+    const first = panel.nodes[0];
     panel.update(["x"]);
     panel.update(["y"]);
-    expect(panel.nodes).toHaveLength(4);
-    expect(panel.nodes).toEqual(first);
+    expect(panel.nodes).toEqual([first]);
+    expect(panel.nodes).toHaveLength(1);
+  });
+
+  test("the box mouse handler calls onToggle", () => {
+    let toggles = 0;
+    const harness = newHarness();
+    panelWith(() => {
+      toggles += 1;
+    }, harness);
+    expect(harness.handler.current).not.toBeNull();
+    harness.handler.current?.();
+    expect(toggles).toBe(1);
   });
 
   test("a throwing content setter cannot escape update", () => {
-    const panel = createSessionPanel(renderer, stub);
-    Object.defineProperty(panel.nodes[0], "content", {
+    const harness = newHarness();
+    const panel = panelWith(() => {}, harness);
+    Object.defineProperty(harness.text, "content", {
       get: () => "",
       set: () => {
         throw new Error("boom");

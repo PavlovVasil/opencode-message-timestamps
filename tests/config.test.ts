@@ -39,6 +39,13 @@ describe("validateConfig", () => {
     expect(validateConfig({ showSessionPanel: "no" }).showSessionPanel).toBe(true);
     expect(validateConfig({ showSessionPanel: undefined }).showSessionPanel).toBe(true);
   });
+
+  test("panelCollapsed defaults to false and only accepts booleans", () => {
+    expect(DEFAULT_CONFIG.panelCollapsed).toBe(false);
+    expect(validateConfig({ panelCollapsed: true }).panelCollapsed).toBe(true);
+    expect(validateConfig({ panelCollapsed: "yes" }).panelCollapsed).toBe(false);
+    expect(validateConfig({ panelCollapsed: undefined }).panelCollapsed).toBe(false);
+  });
 });
 
 describe("isEnabled", () => {
