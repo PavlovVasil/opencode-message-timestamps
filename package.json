@@ -28,7 +28,7 @@
     "./tui": "./dist/src/index.js"
   },
   "files": [
-    "dist"
+    "dist/src"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
