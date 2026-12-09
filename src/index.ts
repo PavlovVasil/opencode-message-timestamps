@@ -7,26 +7,48 @@ type Context = Plugin.Context;
 
 const FRAME_CALLBACK_KEY = Symbol.for("message-timestamps.frame-callback");
 
-function claimFrameCallback(): boolean {
-  const descriptor: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(globalThis, FRAME_CALLBACK_KEY);
-  if (descriptor !== undefined && descriptor.value === true) {
-    return false;
+function frameCallbackRegistry(): WeakSet<object> {
+  try {
+    const descriptor: PropertyDescriptor | undefined = Object.getOwnPropertyDescriptor(globalThis, FRAME_CALLBACK_KEY);
+    const candidate: unknown = descriptor?.value;
+    if (candidate instanceof WeakSet) {
+      return candidate as WeakSet<object>;
+    }
+  } catch {
+    // fall through to a fresh registry
   }
+  const registry: WeakSet<object> = new WeakSet<object>();
   try {
     Object.defineProperty(globalThis, FRAME_CALLBACK_KEY, {
-      value: true,
+      value: registry,
       configurable: true,
       enumerable: false,
       writable: true,
     });
   } catch {
-    // A hostile slot must not block the first registration.
+    // a hostile slot must not block registration
+  }
+  return registry;
+}
+
+function claimFrameCallback(registry: WeakSet<object>, renderer: object): boolean {
+  if (registry.has(renderer)) {
+    return false;
+  }
+  try {
+    registry.add(renderer);
+  } catch {
+    // a hostile registry must not block first registration
   }
   return true;
 }
 
-function releaseFrameCallbackClaim(): void {
-  Reflect.deleteProperty(globalThis, FRAME_CALLBACK_KEY);
+function releaseFrameCallback(registry: WeakSet<object>, renderer: object): void {
+  try {
+    registry.delete(renderer);
+  } catch {
+    // a hostile registry must not break cleanup
+  }
 }
 
 function sessionIDFromRoute(route: unknown): string | null {
@@ -73,9 +95,11 @@ function toTimeline(messages: readonly unknown[]): TimelineMessage[] {
 const plugin = {
   id: "message-timestamps.tui",
   setup(context: Context) {
-    if (!claimFrameCallback()) {
-      return () => {};
-    }
+    const registry = frameCallbackRegistry();
+    const rendererValue: unknown = context.renderer;
+    const rendererKey: object | null =
+      typeof rendererValue === "object" && rendererValue !== null ? rendererValue : null;
+    const claimed = rendererKey !== null ? claimFrameCallback(registry, rendererKey) : false;
     let notified = false;
     const notify = (): void => {
       if (notified) {
@@ -148,32 +172,42 @@ const plugin = {
         }));
       }
 
-      onFrame = async (): Promise<void> => {
-        try {
-          const sessionID = sessionIDFromRoute(context.ui.router.current());
-          if (sessionID === null) {
-            return;
+      if (claimed && rendererKey !== null && typeof context.renderer.setFrameCallback === "function") {
+        onFrame = async (): Promise<void> => {
+          try {
+            const sessionID = sessionIDFromRoute(context.ui.router.current());
+            if (sessionID === null) {
+              return;
+            }
+            adapter?.update(sessionID, rootNode(), toTimeline(context.data.session.message.list(sessionID)));
+          } catch {
+            notify();
           }
-          adapter?.update(sessionID, rootNode(), toTimeline(context.data.session.message.list(sessionID)));
-        } catch {
-          notify();
+        };
+        context.renderer.setFrameCallback(onFrame);
+        if (typeof context.renderer.requestRender === "function") {
+          context.renderer.requestRender();
         }
-      };
-
-      context.renderer.setFrameCallback(onFrame);
-      context.renderer.requestRender();
+      }
 
       const registered = onFrame;
       return () => {
-        detach(registered);
+        if (registered !== null) {
+          detach(registered);
+        }
+        if (rendererKey !== null) {
+          releaseFrameCallback(registry, rendererKey);
+        }
         adapter?.dispose();
       };
     } catch {
       if (onFrame !== null) {
         detach(onFrame);
       }
+      if (rendererKey !== null) {
+        releaseFrameCallback(registry, rendererKey);
+      }
       adapter?.dispose();
-      releaseFrameCallbackClaim();
       notify();
       return () => {};
     }
