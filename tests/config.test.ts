@@ -32,6 +32,13 @@ describe("validateConfig", () => {
     expect(DEFAULT_CONFIG.enabled).toBe(true);
     expect(Object.isFrozen(DEFAULT_CONFIG)).toBe(true);
   });
+
+  test("showSessionPanel defaults to true and only accepts booleans", () => {
+    expect(DEFAULT_CONFIG.showSessionPanel).toBe(true);
+    expect(validateConfig({ showSessionPanel: false }).showSessionPanel).toBe(false);
+    expect(validateConfig({ showSessionPanel: "no" }).showSessionPanel).toBe(true);
+    expect(validateConfig({ showSessionPanel: undefined }).showSessionPanel).toBe(true);
+  });
 });
 
 describe("isEnabled", () => {

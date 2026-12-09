@@ -4,6 +4,7 @@ export type Config = {
   assistantMessages: boolean;
   showDate: boolean;
   showSeconds: boolean;
+  showSessionPanel: boolean;
 };
 
 export const DEFAULT_CONFIG: Config = Object.freeze({
@@ -12,6 +13,7 @@ export const DEFAULT_CONFIG: Config = Object.freeze({
   assistantMessages: true,
   showDate: true,
   showSeconds: true,
+  showSessionPanel: true,
 });
 
 export function validateConfig(input: unknown): Config {
