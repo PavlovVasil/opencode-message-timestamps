@@ -175,10 +175,13 @@ describe("plugin sidebar slot", () => {
     expect(recorder.released).toBe(1);
   });
 
-  test("the slot render returns an empty array before any session loads", async () => {
+  test("the slot render returns four stable nodes before any session loads", async () => {
     const recorder = newRecorder();
     plugin.setup(fakeContext(fakeRenderer(recorder), recorder));
 
-    expect(recorder.claims[0].render()).toEqual([]);
+    const nodes = recorder.claims[0].render() as unknown[];
+    expect(Array.isArray(nodes)).toBe(true);
+    expect(nodes).toHaveLength(4);
+    expect(nodes).toEqual(recorder.claims[0].render() as unknown[]);
   });
 });

@@ -3,7 +3,7 @@ import { createAdapter } from "./adapter.js";
 import type { Adapter, RenderNode, TimelineMessage } from "./adapter.js";
 import { validateConfig } from "./config.js";
 import type { Config } from "./config.js";
-import { buildSessionPanel, sessionPanelRows } from "./session-panel.js";
+import { createSessionPanel, sessionPanelRows } from "./session-panel.js";
 import { summarizeSession } from "./session-summary.js";
 import type { SessionSummary } from "./session-summary.js";
 
@@ -134,6 +134,7 @@ const plugin = {
     let adapter: Adapter | null = null;
     let onFrame: (() => Promise<void>) | null = null;
     let lastSummary: SessionSummary | null = null;
+    let panel: ReturnType<typeof createSessionPanel> | null = null;
     let releaseSlot: (() => void) | null = null;
     const now = (): number => Date.now();
 
@@ -184,18 +185,10 @@ const plugin = {
       }
 
       try {
+        panel = createSessionPanel(context.renderer);
         releaseSlot = context.ui.slot({
           append: "sidebar.content",
-          render: (): SlotElement => {
-            try {
-              return buildSessionPanel(
-                context.renderer,
-                sessionPanelRows(lastSummary, getConfig(), now()),
-              ) as unknown as SlotElement;
-            } catch {
-              return [] as unknown as SlotElement;
-            }
-          },
+          render: (): SlotElement => panel?.nodes as unknown as SlotElement,
         });
       } catch {
         notify();
@@ -210,6 +203,7 @@ const plugin = {
             }
             const timeline = toTimeline(context.data.session.message.list(sessionID));
             lastSummary = summarizeSession(timeline, now());
+            panel?.update(sessionPanelRows(lastSummary, getConfig(), now()));
             adapter?.update(sessionID, rootNode(), timeline);
           } catch {
             notify();

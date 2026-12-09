@@ -21,29 +21,40 @@ export function sessionPanelRows(summary: SessionSummary | null, config: Config,
   ];
 }
 
-const cache: TextRenderable[] = [];
+export type PanelText = { content: string };
 
-export function buildSessionPanel(renderer: RenderContext, rows: readonly string[]): unknown[] {
-  if (rows.length === 0) {
-    for (const node of cache) {
-      node.content = "";
-    }
-    return [];
-  }
+export type SessionPanel = { readonly nodes: unknown[]; update(rows: readonly string[]): void };
+
+const PANEL_LINES = 4;
+
+const defaultCreateText = (renderer: RenderContext, content: string): PanelText =>
+  new TextRenderable(renderer, { content }) as unknown as PanelText;
+
+export function createSessionPanel(
+  renderer: RenderContext,
+  createText: (renderer: RenderContext, content: string) => PanelText = defaultCreateText,
+): SessionPanel {
+  const nodes: PanelText[] = [];
   try {
-    for (let index = 0; index < rows.length; index += 1) {
-      const existing = cache[index];
-      if (existing === undefined) {
-        cache.push(new TextRenderable(renderer, { content: rows[index] }));
-      } else {
-        existing.content = rows[index];
-      }
+    for (let index = 0; index < PANEL_LINES; index += 1) {
+      nodes.push(createText(renderer, ""));
     }
-    for (let index = rows.length; index < cache.length; index += 1) {
-      cache[index].content = "";
-    }
-    return cache.slice(0, rows.length);
   } catch {
-    return [];
+    // a broken renderer must not break registration
   }
+  return {
+    nodes: nodes as unknown[],
+    update(rows: readonly string[]): void {
+      try {
+        for (let index = 0; index < nodes.length; index += 1) {
+          const next = index < rows.length ? rows[index] : "";
+          if (nodes[index].content !== next) {
+            nodes[index].content = next;
+          }
+        }
+      } catch {
+        // a hostile node must not break the frame
+      }
+    },
+  };
 }
