@@ -77,6 +77,13 @@ Optional plugin options arrive as `context.options` (defaults shown):
 
 Unknown keys are ignored, and malformed values fall back to the defaults. The `/timestamp` toggle is persisted separately; both it and `enabled` must be on for stamps to appear.
 
+## Known limitations
+
+- The `@opentui/core` peer range is `>=0.8.0` but development pins `^0.9.17`; only that pinned version is validated and other versions are untested.
+- Colour handling assumes the host `fg` is an `RGBA` from the same `@opentui/core` copy; a different class copy is not validated, so timestamps may render unstyled.
+- Stamp bookkeeping keeps one entry per message and is only cleared by toggling timestamps on; a long-lived session with very many messages holds that memory until then.
+- No render node exposes a width, so stamps are never shortened and may overflow on a very narrow terminal.
+
 ## Tested platforms
 
 Tested: WSL2 only.
