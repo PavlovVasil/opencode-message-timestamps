@@ -52,28 +52,8 @@ interface StampStore {
   footerStamped: WeakSet<object>;
 }
 
-function getStampStore(): StampStore {
-  const existing: unknown = Reflect.get(globalThis, STAMP_KEY);
-  if (typeof existing === "object" && existing !== null) {
-    const store = existing as StampStore;
-    if (typeof store.signature !== "string" && store.signature !== null) {
-      store.signature = null;
-    }
-    if (typeof store.enabled !== "boolean") {
-      store.enabled = true;
-    }
-    if (!Array.isArray(store.inserted)) {
-      store.inserted = [];
-    }
-    if (!(store.userStamped instanceof WeakSet)) {
-      store.userStamped = new WeakSet<object>();
-    }
-    if (!(store.footerStamped instanceof WeakSet)) {
-      store.footerStamped = new WeakSet<object>();
-    }
-    return store;
-  }
-  const created: StampStore = {
+function createStampStore(): StampStore {
+  return {
     stamped: new Set<string>(),
     signature: null,
     enabled: true,
@@ -81,12 +61,63 @@ function getStampStore(): StampStore {
     userStamped: new WeakSet<object>(),
     footerStamped: new WeakSet<object>(),
   };
-  Object.defineProperty(globalThis, STAMP_KEY, {
-    value: created,
-    configurable: true,
-    enumerable: false,
-    writable: true,
-  });
+}
+
+function ownDataValue(target: object, key: PropertyKey): { ok: boolean; value: unknown } {
+  const descriptor = Object.getOwnPropertyDescriptor(target, key);
+  return descriptor !== undefined && "value" in descriptor
+    ? { ok: true, value: descriptor.value }
+    : { ok: false, value: undefined };
+}
+
+// Only a plain own-property store with genuine data fields is safe to share.
+function isWellFormedStore(value: unknown): value is StampStore {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const stamped = ownDataValue(value, "stamped");
+  const signature = ownDataValue(value, "signature");
+  const enabled = ownDataValue(value, "enabled");
+  const inserted = ownDataValue(value, "inserted");
+  const userStamped = ownDataValue(value, "userStamped");
+  const footerStamped = ownDataValue(value, "footerStamped");
+  return (
+    stamped.ok &&
+    stamped.value instanceof Set &&
+    signature.ok &&
+    (typeof signature.value === "string" || signature.value === null) &&
+    enabled.ok &&
+    typeof enabled.value === "boolean" &&
+    inserted.ok &&
+    Array.isArray(inserted.value) &&
+    userStamped.ok &&
+    userStamped.value instanceof WeakSet &&
+    footerStamped.ok &&
+    footerStamped.value instanceof WeakSet
+  );
+}
+
+function getStampStore(): StampStore {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, STAMP_KEY);
+    const candidate: unknown = descriptor !== undefined && "value" in descriptor ? descriptor.value : undefined;
+    if (isWellFormedStore(candidate)) {
+      return candidate;
+    }
+  } catch {
+    // A hostile or proxied slot falls through to a fresh store.
+  }
+  const created = createStampStore();
+  try {
+    Object.defineProperty(globalThis, STAMP_KEY, {
+      value: created,
+      configurable: true,
+      enumerable: false,
+      writable: true,
+    });
+  } catch {
+    // A non-replaceable slot cannot be fixed; use the private store instead.
+  }
   return created;
 }
 

@@ -770,4 +770,84 @@ describe("createAdapter real placement", () => {
     adapter.clearStamps();
     expect(footerLeaf.items).toEqual(["2.0s"]);
   });
+
+  test("malformed pre-seeded store is replaced and update keeps working", () => {
+    const key = Symbol.for("message-timestamps.stamps");
+    Object.defineProperty(globalThis, key, {
+      value: { stamped: {}, signature: null, enabled: true, inserted: [], userStamped: new WeakSet(), footerStamped: new WeakSet() },
+      configurable: true,
+      writable: true,
+    });
+    const { adapter, errors } = harness();
+    const user = userTree("m1");
+    expect(() =>
+      adapter.update("s1", container(undefined, user.root), [
+        { id: "m1", role: "user", time: { created: ms } },
+      ]),
+    ).not.toThrow();
+
+    const next = userTree("m2");
+    adapter.update("s1", container(undefined, next.root), [
+      { id: "m1", role: "user", time: { created: ms } },
+      { id: "m2", role: "user", time: { created: ms } },
+    ]);
+    expect(errors).toHaveLength(0);
+    expect(user.leaf.items[0]).toBe(formatted(ms) + "\n");
+    expect(next.leaf.items[0]).toBe(formatted(ms) + "\n");
+    const installed = Object.getOwnPropertyDescriptor(globalThis, key);
+    expect(installed !== undefined && installed.value instanceof Object && (installed.value as { stamped: unknown }).stamped instanceof Set).toBe(true);
+  });
+
+  test("hostile Object.prototype getter for the store key is not adopted", () => {
+    const key = Symbol.for("message-timestamps.stamps");
+    let read = false;
+    Object.defineProperty(Object.prototype, key, {
+      get: () => {
+        read = true;
+        return {
+          stamped: { has: () => false },
+          signature: null,
+          enabled: true,
+          inserted: [],
+          userStamped: new WeakSet(),
+          footerStamped: new WeakSet(),
+        };
+      },
+      configurable: true,
+    });
+    try {
+      const { adapter, errors } = harness();
+      const user = userTree("m1");
+      adapter.update("s1", container(undefined, user.root), [
+        { id: "m1", role: "user", time: { created: ms } },
+      ]);
+
+      expect(read).toBe(false);
+      expect(errors).toHaveLength(0);
+      expect(user.leaf.items[0]).toBe(formatted(ms) + "\n");
+      const own = Object.getOwnPropertyDescriptor(globalThis, key);
+      expect(own !== undefined && "value" in own).toBe(true);
+    } finally {
+      Reflect.deleteProperty(Object.prototype, key);
+    }
+  });
+
+  test("a legitimate shared store is reused and still dedupes across adapters", () => {
+    const key = Symbol.for("message-timestamps.stamps");
+    const first = harness();
+    const installed = Object.getOwnPropertyDescriptor(globalThis, key);
+    expect(installed !== undefined && "value" in installed).toBe(true);
+
+    const second = harness();
+    const reused = Object.getOwnPropertyDescriptor(globalThis, key);
+    expect(reused?.value).toBe(installed?.value);
+
+    const user = userTree("m1");
+    const root = container(undefined, user.root);
+    const messages = [{ id: "m1", role: "user" as const, time: { created: ms } }];
+    first.adapter.update("s1", root, messages);
+    second.adapter.update("s1", root, messages);
+
+    expect(user.leaf.items).toHaveLength(2);
+  });
 });
