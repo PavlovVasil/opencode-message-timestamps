@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { detectPlatform, resolveConfigPath } from "../../src/install/platform";
+import { detectPlatform, resolveConfigPath } from "../../src/install/platform.js";
 
 describe("detectPlatform", () => {
   test("detects windows", () => {

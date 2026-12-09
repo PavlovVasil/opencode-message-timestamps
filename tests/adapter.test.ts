@@ -30,11 +30,11 @@ mock.module("@opentui/core", () => {
     RGBA: MockRGBA,
   };
 });
-import { createAdapter, resetStampStore } from "../src/adapter";
-import type { RenderNode } from "../src/adapter";
-import { DEFAULT_CONFIG } from "../src/config";
-import type { Config } from "../src/config";
-import { formatTimestamp } from "../src/timestamps";
+import { createAdapter, resetStampStore } from "../src/adapter.js";
+import type { RenderNode } from "../src/adapter.js";
+import { DEFAULT_CONFIG } from "../src/config.js";
+import type { Config } from "../src/config.js";
+import { formatTimestamp } from "../src/timestamps.js";
 
 type FakeNode = RenderNode & {
   readonly items: unknown[];

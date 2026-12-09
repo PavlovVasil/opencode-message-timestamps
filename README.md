@@ -30,9 +30,11 @@ npx opencode-message-timestamps
 It writes the plugin entry to OpenCode's TUI config:
 
 - WSL2/Linux/macOS: `$XDG_CONFIG_HOME/opencode/cli.json`, or `~/.config/opencode/cli.json` when `XDG_CONFIG_HOME` is unset.
-- Windows: `%APPDATA%\opencode\cli.json`.
+- Windows: `%APPDATA%\opencode\cli.json`; when `%APPDATA%` is unset, `~/AppData/Roaming/opencode/cli.json`.
 
-On a TTY it asks for confirmation; non-interactive runs need `--yes`. Use `--dry-run` to print the plan without writing. The command is idempotent and creates a `cli.json.bak-YYYYMMDD-HHmmss` backup before modifying an existing file.
+On a TTY it asks for confirmation; use `--yes` for non-interactive runs. Use `--dry-run` to print the plan without writing, and `--help`/`-h` to print usage. The command is idempotent: a matching string entry or a `{ "package": "opencode-message-timestamps" }` object entry counts as already registered. Before modifying an existing file it creates `cli.json.bak-YYYYMMDD-HHmmss` using a UTC timestamp.
+
+Exit codes: `0` for success, `--dry-run`, and `--help`/`-h`; `1` for failures and for non-TTY runs without `--yes`, which print the plan and exit `1`.
 
 Remove the plugin with:
 
@@ -83,7 +85,7 @@ Untested: native Windows, macOS, non-WSL Linux, SSH sessions, containers, and th
 
 ## Non-invasive
 
-Only the on/off toggle value is persisted in the host plugin storage; no message data, prompts, or model context are stored or modified. There is no network access, telemetry, or background timer. Turning stamps off clears all tracked stamps immediately, and the frame hook is removed when the plugin unloads.
+The installer writes only OpenCode's `cli.json` and its `cli.json.bak-*` backups. The plugin itself persists only the on/off toggle in host plugin storage; no message data, prompts, or model context are stored or modified. There is no network access, telemetry, or background timer. Turning stamps off clears all tracked stamps immediately, and the frame hook is removed when the plugin unloads.
 
 ## Development
 

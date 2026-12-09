@@ -1,7 +1,7 @@
 import type { Plugin } from "@opencode/plugin/tui";
-import { createAdapter } from "./adapter";
-import type { Adapter, RenderNode, TimelineMessage } from "./adapter";
-import { validateConfig } from "./config";
+import { createAdapter } from "./adapter.js";
+import type { Adapter, RenderNode, TimelineMessage } from "./adapter.js";
+import { validateConfig } from "./config.js";
 
 type Context = Plugin.Context;
 

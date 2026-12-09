@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { runCommand } from "../../src/install/run";
-import type { FileSystemDeps, RunDeps } from "../../src/install/run";
+import { runCommand } from "../../src/install/run.js";
+import type { FileSystemDeps, RunDeps } from "../../src/install/run.js";
 
 const NAME = "opencode-message-timestamps";
 
@@ -141,5 +141,22 @@ describe("runCommand uninstall", () => {
     expect(config.plugins).toEqual(["keep", { package: "other", options: {} }]);
     const backups = readdirSync(dirname(configPath)).filter((file) => file.includes(".bak-"));
     expect(backups).toHaveLength(1);
+  });
+  test("--help exits zero with usage text", async () => {
+    const { deps } = setup();
+    const result = await runCommand(["--help"], { ...deps, probeOpenCode: async () => false });
+
+    expect(result.exitCode).toBe(0);
+    const output = result.output.join("\n");
+    expect(output).toContain("Usage:");
+    expect(output).toContain("--dry-run");
+  });
+
+  test("--help never writes the config", async () => {
+    const { deps, configPath } = setup();
+    const result = await runCommand(["--help"], { ...deps, probeOpenCode: async () => false });
+
+    expect(result.exitCode).toBe(0);
+    expect(existsSync(configPath)).toBe(false);
   });
 });

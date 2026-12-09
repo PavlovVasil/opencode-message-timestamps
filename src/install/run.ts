@@ -1,7 +1,7 @@
 import { dirname } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { backupPath, readConfig, registerPlugin, unregisterPlugin } from "./config-file";
-import { resolveConfigPath } from "./platform";
+import { backupPath, readConfig, registerPlugin, unregisterPlugin } from "./config-file.js";
+import { resolveConfigPath } from "./platform.js";
 
 export type FileSystemDeps = {
   exists(path: string): boolean;
@@ -24,6 +24,7 @@ export type RunDeps = {
 export type RunResult = { exitCode: number; output: string[] };
 
 const NAME = "opencode-message-timestamps";
+const USAGE = "Usage: opencode-message-timestamps [install|uninstall] [--dry-run] [--yes] [--help]";
 const MANUAL_SNIPPET = `{ "plugins": ["${NAME}"] }`;
 
 function manualFix(configPath: string): string[] {
@@ -81,12 +82,23 @@ async function confirm(promptText: string): Promise<boolean> {
 }
 
 export async function runCommand(argv: string[], deps: RunDeps): Promise<RunResult> {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    return {
+      exitCode: 0,
+      output: [
+        USAGE,
+        `Plugin: ${NAME}`,
+        "Default command: install",
+        "Use --dry-run to preview and --yes for non-interactive use.",
+      ],
+    };
+  }
   const configPath = resolveConfigPath(deps.env, deps.platform, deps.home);
   const parsed = parseArgs(argv);
   if (parsed === null) {
     return {
       exitCode: 1,
-      output: ["Usage: opencode-message-timestamps [install|uninstall] [--dry-run] [--yes]", ...manualFix(configPath)],
+      output: [USAGE, ...manualFix(configPath)],
     };
   }
   try {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_CONFIG, isEnabled, validateConfig } from "../src/config";
+import { DEFAULT_CONFIG, isEnabled, validateConfig } from "../src/config.js";
 
 describe("validateConfig", () => {
   test("intoarce valorile implicite pentru intrari non-obiect", () => {

@@ -7,7 +7,7 @@ import {
   readConfig,
   registerPlugin,
   unregisterPlugin,
-} from "../../src/install/config-file";
+} from "../../src/install/config-file.js";
 
 const NAME = "opencode-message-timestamps";
 

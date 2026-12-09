@@ -3,8 +3,8 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { runCommand } from "./install/run";
-import type { FileSystemDeps, RunDeps } from "./install/run";
+import { runCommand } from "./install/run.js";
+import type { FileSystemDeps, RunDeps } from "./install/run.js";
 
 const fileSystem: FileSystemDeps = {
   exists: (path) => existsSync(path),

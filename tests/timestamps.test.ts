@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { formatForWidth, formatTimestamp, resolveTimestamps } from "../src/timestamps";
-import type { FormatOptions } from "../src/timestamps";
+import { formatForWidth, formatTimestamp, resolveTimestamps } from "../src/timestamps.js";
+import type { FormatOptions } from "../src/timestamps.js";
 
 const bucharest: FormatOptions = {
   showDate: true,

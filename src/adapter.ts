@@ -1,8 +1,8 @@
 import { RGBA, StyledText } from "@opentui/core";
 import type { TextChunk } from "@opentui/core";
-import { isEnabled } from "./config";
-import type { Config } from "./config";
-import { formatTimestamp } from "./timestamps";
+import { isEnabled } from "./config.js";
+import type { Config } from "./config.js";
+import { formatTimestamp } from "./timestamps.js";
 
 export interface RenderNode {
   readonly id?: string;
