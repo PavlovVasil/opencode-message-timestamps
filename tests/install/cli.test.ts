@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -49,5 +49,63 @@ describe("cli", () => {
 
     expect(result.exitCode).toBe(0);
     expect(stdout).toContain(join(home, ".config", "opencode", "cli.json"));
+  });
+
+  test("does not execute opencode during --dry-run", () => {
+    const home = mkdtempSync(join(tmpdir(), "mt-cli-"));
+    const bin = join(home, "bin");
+    mkdirSync(bin, { recursive: true });
+    const marker = join(home, "executed");
+    const fake = join(bin, "opencode");
+    writeFileSync(fake, `#!/bin/sh\necho ran > "${marker}"\necho opencode 2.5.0\n`);
+    chmodSync(fake, 0o755);
+    const result = runCli(["--dry-run"], home, bin);
+
+    expect(result.exitCode).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  test("does not execute opencode before confirmation", () => {
+    const home = mkdtempSync(join(tmpdir(), "mt-cli-"));
+    const bin = join(home, "bin");
+    mkdirSync(bin, { recursive: true });
+    const marker = join(home, "executed");
+    const fake = join(bin, "opencode");
+    writeFileSync(fake, `#!/bin/sh\necho ran > "${marker}"\necho opencode 2.5.0\n`);
+    chmodSync(fake, 0o755);
+    const result = runCli([], home, bin);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout.toString()).toContain("Re-run with --yes");
+    expect(existsSync(marker)).toBe(false);
+    expect(existsSync(join(home, ".config", "opencode", "cli.json"))).toBe(false);
+  });
+
+  test("treats non-version probe output as unavailable", () => {
+    const home = mkdtempSync(join(tmpdir(), "mt-cli-"));
+    const bin = join(home, "bin");
+    mkdirSync(bin, { recursive: true });
+    const fake = join(bin, "opencode");
+    writeFileSync(fake, "#!/bin/sh\necho not-a-version\n");
+    chmodSync(fake, 0o755);
+    const result = runCli(["--yes"], home, bin);
+    const stdout = result.stdout.toString();
+
+    expect(result.exitCode).toBe(1);
+    expect(stdout).toContain("OpenCode was not found.");
+    expect(existsSync(join(home, ".config", "opencode", "cli.json"))).toBe(false);
+  });
+
+  test("installs when the probe reports a version", () => {
+    const home = mkdtempSync(join(tmpdir(), "mt-cli-"));
+    const bin = join(home, "bin");
+    mkdirSync(bin, { recursive: true });
+    const fake = join(bin, "opencode");
+    writeFileSync(fake, "#!/bin/sh\necho opencode 2.5.0\n");
+    chmodSync(fake, 0o755);
+    const result = runCli(["--yes"], home, bin);
+
+    expect(result.exitCode).toBe(0);
+    expect(existsSync(join(home, ".config", "opencode", "cli.json"))).toBe(true);
   });
 });

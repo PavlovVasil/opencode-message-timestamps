@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { runCommand } from "../../src/install/run.js";
@@ -10,11 +10,9 @@ const NAME = "opencode-message-timestamps";
 const fileSystem: FileSystemDeps = {
   exists: (path) => existsSync(path),
   readFile: (path) => readFileSync(path, "utf8"),
-  writeFile: (path, contents) => writeFileSync(path, contents),
   mkdir: (path) => {
     mkdirSync(path, { recursive: true });
   },
-  copyFile: (from, to) => copyFileSync(from, to),
 };
 
 function setup(): { deps: RunDeps; root: string; configPath: string } {
@@ -119,6 +117,52 @@ describe("runCommand install", () => {
     expect(result.exitCode).toBe(1);
     expect(result.output.join("\n")).toContain(configPath);
     expect(existsSync(configPath)).toBe(false);
+  });
+
+  test("does not probe before confirmation", async () => {
+    const { deps, configPath } = setup();
+    let calls = 0;
+    const result = await runCommand([], {
+      ...deps,
+      probeOpenCode: async () => {
+        calls += 1;
+        return true;
+      },
+    });
+
+    expect(result.exitCode).toBe(1);
+    expect(calls).toBe(0);
+    expect(existsSync(configPath)).toBe(false);
+  });
+
+  test("does not execute the probe during --dry-run", async () => {
+    const { deps } = setup();
+    const modes: boolean[] = [];
+    const result = await runCommand(["--dry-run"], {
+      ...deps,
+      probeOpenCode: async (execute) => {
+        modes.push(execute);
+        return true;
+      },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(modes).toEqual([false]);
+  });
+
+  test("refuses to write through a symlinked config and keeps the victim intact", async () => {
+    const { deps, configPath } = setup();
+    mkdirSync(dirname(configPath), { recursive: true });
+    const victim = join(dirname(configPath), "victim.json");
+    const original = JSON.stringify({ theme: "victim" });
+    writeFileSync(victim, original);
+    symlinkSync(victim, configPath);
+
+    const result = await runCommand(["--yes"], deps);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.output.join("\n")).toContain("symbolic link");
+    expect(readFileSync(victim, "utf8")).toBe(original);
   });
 });
 

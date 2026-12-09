@@ -1,27 +1,71 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { runCommand } from "./install/run.js";
 import type { FileSystemDeps, RunDeps } from "./install/run.js";
+
+const VERSION_PATTERN = /\d+\.\d+\.\d+/;
+const PROBE_TIMEOUT_MS = 5000;
 
 const fileSystem: FileSystemDeps = {
   exists: (path) => existsSync(path),
   readFile: (path) => readFileSync(path, "utf8"),
-  writeFile: (path, contents) => writeFileSync(path, contents),
   mkdir: (path) => {
     mkdirSync(path, { recursive: true });
   },
-  copyFile: (from, to) => copyFileSync(from, to),
 };
 
-async function probeOpenCode(): Promise<boolean> {
+function isExecutableFile(path: string): boolean {
   try {
-    execFileSync("opencode", ["--version"], { stdio: "ignore" });
+    if (!statSync(path).isFile()) {
+      return false;
+    }
+    accessSync(path, constants.X_OK);
     return true;
   } catch {
-    return existsSync(join(homedir(), ".opencode", "bin", "opencode"));
+    return false;
+  }
+}
+
+function nameVariants(name: string): string[] {
+  if (process.platform !== "win32") {
+    return [name];
+  }
+  const extensions = (process.env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";").filter((ext) => ext.length > 0);
+  return [name, ...extensions.map((ext) => name + ext.toLowerCase()), ...extensions.map((ext) => name + ext)];
+}
+
+function resolveExecutable(name: string): string | null {
+  const entries = (process.env.PATH ?? "").split(delimiter).filter((entry) => entry.length > 0);
+  for (const entry of entries) {
+    for (const variant of nameVariants(name)) {
+      const candidate = join(entry, variant);
+      if (isExecutableFile(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  const fallback = join(homedir(), ".opencode", "bin", "opencode");
+  return isExecutableFile(fallback) ? fallback : null;
+}
+
+async function probeOpenCode(execute: boolean): Promise<boolean> {
+  const binary = resolveExecutable("opencode");
+  if (binary === null || !execute) {
+    return binary !== null;
+  }
+  try {
+    const output: string = execFileSync(binary, ["--version"], {
+      stdio: "pipe",
+      encoding: "utf8",
+      timeout: PROBE_TIMEOUT_MS,
+      windowsHide: true,
+    });
+    return VERSION_PATTERN.test(output);
+  } catch {
+    return false;
   }
 }
 

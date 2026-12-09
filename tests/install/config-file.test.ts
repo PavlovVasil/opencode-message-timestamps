@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  backupPath,
   readConfig,
   registerPlugin,
   unregisterPlugin,
+  writeConfigFile,
 } from "../../src/install/config-file.js";
 
 const NAME = "opencode-message-timestamps";
@@ -94,9 +94,66 @@ describe("unregisterPlugin", () => {
   });
 });
 
-describe("backupPath", () => {
-  test("appends a UTC timestamp", () => {
-    const now = new Date(Date.UTC(2026, 11, 9, 13, 5, 7));
-    expect(backupPath("/tmp/cli.json", now)).toBe("/tmp/cli.json.bak-20261209-130507");
+describe("writeConfigFile", () => {
+  function configDir(): string {
+    const root = mkdtempSync(join(tmpdir(), "mt-write-"));
+    const dir = join(root, "opencode");
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  test("refuses to write through a symlinked config and leaves the victim untouched", () => {
+    const dir = configDir();
+    const configPath = join(dir, "cli.json");
+    const victim = join(dir, "victim.json");
+    const original = JSON.stringify({ theme: "victim" });
+    writeFileSync(victim, original);
+    symlinkSync(victim, configPath);
+
+    expect(() => writeConfigFile(configPath, '{"plugins":[]}')).toThrow(/symbolic link/);
+    expect(readFileSync(victim, "utf8")).toBe(original);
+  });
+
+  test("backs up existing bytes to a new file with a random suffix", () => {
+    const dir = configDir();
+    const configPath = join(dir, "cli.json");
+    const original = JSON.stringify({ plugins: ["other"] });
+    writeFileSync(configPath, original);
+
+    const backup = writeConfigFile(configPath, '{"plugins":[]}');
+
+    expect(backup).not.toBeNull();
+    expect(backup?.startsWith(`${configPath}.bak-`)).toBe(true);
+    expect(readFileSync(backup!, "utf8")).toBe(original);
+    expect(readFileSync(configPath, "utf8")).toBe('{"plugins":[]}');
+  });
+
+  test("does not follow a planted backup symlink and retries another name", () => {
+    const dir = configDir();
+    const configPath = join(dir, "cli.json");
+    writeFileSync(configPath, JSON.stringify({ plugins: ["other"] }));
+    const victim = join(dir, "victim.txt");
+    writeFileSync(victim, "victim");
+    symlinkSync(victim, `${configPath}.bak-first`);
+    const names = ["first", "second"];
+
+    const backup = writeConfigFile(configPath, "{}", () => names.shift() ?? "later");
+
+    expect(backup).toBe(`${configPath}.bak-second`);
+    expect(readFileSync(victim, "utf8")).toBe("victim");
+  });
+
+  test("errors safely when every candidate backup name exists", () => {
+    const dir = configDir();
+    const configPath = join(dir, "cli.json");
+    writeFileSync(configPath, "{}");
+    const victim = join(dir, "victim.txt");
+    writeFileSync(victim, "victim");
+    symlinkSync(victim, `${configPath}.bak-fixed`);
+
+    expect(() => writeConfigFile(configPath, '{"plugins":[]}', () => "fixed")).toThrow(/backup/);
+    expect(readFileSync(victim, "utf8")).toBe("victim");
+    expect(readFileSync(configPath, "utf8")).toBe("{}");
+    expect(readdirSync(dir).filter((file) => file.includes(".bak-"))).toEqual(["cli.json.bak-fixed"]);
   });
 });

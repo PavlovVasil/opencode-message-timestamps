@@ -1,14 +1,12 @@
 import { dirname } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { backupPath, readConfig, registerPlugin, unregisterPlugin } from "./config-file.js";
+import { readConfig, registerPlugin, unregisterPlugin, writeConfigFile } from "./config-file.js";
 import { resolveConfigPath } from "./platform.js";
 
 export type FileSystemDeps = {
   exists(path: string): boolean;
   readFile(path: string): string;
-  writeFile(path: string, contents: string): void;
   mkdir(path: string): void;
-  copyFile(from: string, to: string): void;
 };
 
 export type RunDeps = {
@@ -18,7 +16,7 @@ export type RunDeps = {
   procVersion: string | null;
   isTTY: boolean;
   fileSystem: FileSystemDeps;
-  probeOpenCode: () => Promise<boolean>;
+  probeOpenCode(execute: boolean): Promise<boolean>;
 };
 
 export type RunResult = { exitCode: number; output: string[] };
@@ -102,10 +100,6 @@ export async function runCommand(argv: string[], deps: RunDeps): Promise<RunResu
     };
   }
   try {
-    const available = await deps.probeOpenCode();
-    if (!available) {
-      return { exitCode: 1, output: missingOpenCode(configPath) };
-    }
     const exists = deps.fileSystem.exists(configPath);
     let config: Record<string, unknown> = {};
     if (exists) {
@@ -137,6 +131,9 @@ export async function runCommand(argv: string[], deps: RunDeps): Promise<RunResu
 
     const plan = planLines(parsed.command, configPath);
     if (parsed.dryRun) {
+      if (!(await deps.probeOpenCode(false))) {
+        return { exitCode: 1, output: missingOpenCode(configPath) };
+      }
       return { exitCode: 0, output: plan };
     }
     if (!parsed.yes) {
@@ -153,11 +150,11 @@ export async function runCommand(argv: string[], deps: RunDeps): Promise<RunResu
       }
     }
 
-    deps.fileSystem.mkdir(dirname(configPath));
-    if (exists) {
-      deps.fileSystem.copyFile(configPath, backupPath(configPath, new Date()));
+    if (!(await deps.probeOpenCode(true))) {
+      return { exitCode: 1, output: missingOpenCode(configPath) };
     }
-    deps.fileSystem.writeFile(configPath, JSON.stringify(result.config, null, 2) + "\n");
+    deps.fileSystem.mkdir(dirname(configPath));
+    writeConfigFile(configPath, JSON.stringify(result.config, null, 2) + "\n");
     return {
       exitCode: 0,
       output: [
