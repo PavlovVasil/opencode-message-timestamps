@@ -27,12 +27,12 @@ Run the installer:
 npx opencode-message-timestamps
 ```
 
-It writes the plugin entry to OpenCode's TUI config:
+It writes the plugin entry to the TUI config OpenCode reads for plugins (the TUI also reads `tui.json` for legacy plugin lists):
 
 - WSL2/Linux/macOS: `$XDG_CONFIG_HOME/opencode/cli.json`, or `~/.config/opencode/cli.json` when `XDG_CONFIG_HOME` is unset.
 - Windows: `%APPDATA%\opencode\cli.json`; when `%APPDATA%` is unset, `~/AppData/Roaming/opencode/cli.json`.
 
-On a TTY it asks for confirmation; use `--yes` for non-interactive runs. Use `--dry-run` to print the plan without writing, and `--help`/`-h` to print usage. The command is idempotent: a matching string entry or a `{ "package": "opencode-message-timestamps" }` object entry counts as already registered. Before modifying an existing file it creates `cli.json.bak-YYYYMMDD-HHmmss` using a UTC timestamp.
+On a TTY it asks for confirmation; use `--yes` for non-interactive runs. Use `--dry-run` to print the plan without writing, and `--help`/`-h` to print usage. The command is idempotent: a matching string entry or a `{ "package": "opencode-message-timestamps" }` object entry counts as already registered. Before modifying an existing file it creates `cli.json.bak-<12 hex chars>`.
 
 Exit codes: `0` for success, `--dry-run`, and `--help`/`-h`; `1` for failures and for non-TTY runs without `--yes`, which print the plan and exit `1`.
 
