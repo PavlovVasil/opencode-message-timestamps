@@ -41,7 +41,7 @@ export type SessionPanelOptions = {
 };
 
 const defaultCreateBox = (renderer: RenderContext, onMouseDown: () => void): PanelBox =>
-  new BoxRenderable(renderer, { flexDirection: "column", gap: 1, onMouseDown }) as unknown as PanelBox;
+  new BoxRenderable(renderer, { flexDirection: "column", gap: 0, onMouseDown }) as unknown as PanelBox;
 
 const defaultCreateText = (renderer: RenderContext): PanelText =>
   new TextRenderable(renderer, { content: "" }) as unknown as PanelText;

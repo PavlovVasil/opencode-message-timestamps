@@ -116,10 +116,10 @@ describe("createSessionPanel", () => {
     expect(harness.box.children).toEqual([harness.texts[0], harness.texts[1]]);
   });
 
-  test("the default box is a gap 1 column with the toggle handler", () => {
+  test("the default box is a gap 0 column with the toggle handler", () => {
     const panel = createSessionPanel({} as RenderContext, { onToggle: () => {} });
     const options = boxes[0];
-    expect(options?.gap).toBe(1);
+    expect(options?.gap).toBe(0);
     expect(options?.flexDirection).toBe("column");
     expect(typeof options?.onMouseDown).toBe("function");
     expect(panel.nodes).toHaveLength(1);
