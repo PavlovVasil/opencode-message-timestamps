@@ -2,6 +2,10 @@
 
 Shows a timestamp line above each user message (from `time.created`) and appends a completion timestamp to the assistant footer (from `time.completed`) after the existing model, duration and tokens-per-second metadata, separated by ` · `.
 
+## Status
+
+Pre-1.0: this plugin relies on OpenCode's internal render tree, so it may break on host upgrades.
+
 ## Behaviour
 
 - The assistant timestamp appears only when `time.completed` exists. Nothing is shown during streaming, and interrupted responses without `completed` show no timestamp.

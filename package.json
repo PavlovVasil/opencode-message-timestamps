@@ -1,8 +1,25 @@
 {
   "name": "opencode-message-timestamps",
-  "version": "0.2.1",
-  "private": true,
+  "version": "0.3.0",
+  "description": "OpenCode TUI plugin that shows a local timestamp above user messages and appends the completion time to the assistant footer.",
   "type": "module",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "tui",
+    "timestamps",
+    "opentui"
+  ],
+  "license": "MIT",
+  "author": "alextassy24",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alextassy24/opencode-message-timestamps.git"
+  },
+  "homepage": "https://github.com/alextassy24/opencode-message-timestamps#readme",
+  "bugs": {
+    "url": "https://github.com/alextassy24/opencode-message-timestamps/issues"
+  },
   "exports": {
     ".": "./dist/src/index.js",
     "./tui": "./dist/src/index.js"
