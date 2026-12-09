@@ -19,7 +19,11 @@ export type SettingsDialogOption = {
 };
 
 export type SettingsDialog = {
-  select(options: { title: string; options: readonly SettingsDialogOption[] }): Promise<string | undefined>;
+  select(options: {
+    title: string;
+    options: readonly SettingsDialogOption[];
+    current?: string;
+  }): Promise<string | undefined>;
   alert(options: { title: string; message: string }): Promise<void>;
 };
 
@@ -50,6 +54,7 @@ export async function openSettingsDialog(
   onError: (error: unknown) => void = () => {},
 ): Promise<void> {
   try {
+    let active: string | undefined;
     for (;;) {
       const current = getConfig();
       const choice = await dialog.select({
@@ -58,6 +63,7 @@ export async function openSettingsDialog(
           ...SETTINGS_KEYS.map((key) => ({ title: settingsOptionTitle(key, current[key]), value: key })),
           { title: "Done", value: DONE_VALUE },
         ],
+        current: active,
       });
       if (choice === undefined || choice === DONE_VALUE) {
         return;
@@ -67,6 +73,7 @@ export async function openSettingsDialog(
         return;
       }
       const next = toggleSetting(current, key);
+      active = key;
       if (save(next) === null) {
         await dialog.alert({
           title: "Settings not saved",

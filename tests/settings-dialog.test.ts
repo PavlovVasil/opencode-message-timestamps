@@ -9,7 +9,7 @@ import {
 } from "../src/settings-dialog.js";
 import type { SettingsDialog } from "../src/settings-dialog.js";
 
-type SelectCall = { title: string; options: Array<{ title: string; value: string }> };
+type SelectCall = { title: string; options: Array<{ title: string; value: string }>; current?: string };
 
 type Harness = {
   dialog: SettingsDialog;
@@ -27,6 +27,7 @@ function harness(replies: Array<string | undefined | Error>, saveResult: () => s
       selects.push({
         title: options.title,
         options: options.options.map((option) => ({ title: option.title, value: option.value })),
+        current: options.current,
       });
       const reply = replies.shift();
       if (reply instanceof Error) {
@@ -88,6 +89,8 @@ describe("settings dialog loop", () => {
     expect(applied[0]).toEqual({ ...DEFAULT_CONFIG, showSeconds: false });
     expect(h.ops).toEqual(["save:off", "apply:off"]);
     expect(h.selects).toHaveLength(2);
+    expect(h.selects[0].current).toBeUndefined();
+    expect(h.selects[1].current).toBe("showSeconds");
     expect(h.selects[1].options[4]?.title).toBe("showSeconds: off");
     expect(h.alerts).toHaveLength(0);
   });
@@ -157,6 +160,7 @@ describe("settings dialog loop", () => {
     expect(h.alerts[0]).toContain("showDate");
     expect(state.config.showDate).toBe(true);
     expect(h.selects).toHaveLength(2);
+    expect(h.selects[1].current).toBe("showDate");
     expect(h.selects[1].options[3]?.title).toBe("showDate: on");
   });
 
