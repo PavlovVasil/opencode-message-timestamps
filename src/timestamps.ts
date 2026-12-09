@@ -56,30 +56,6 @@ export function formatTimestamp(ms: number, options: FormatOptions, now: number 
   return `${date} ${time}`;
 }
 
-export function formatForWidth(
-  ms: number,
-  options: FormatOptions & { width: number },
-  now: number = Date.now(),
-): string {
-  if (options.width <= 0) {
-    return "";
-  }
-  const withoutDate: FormatOptions & { width: number } = { ...options, showDate: false };
-  const minimal: FormatOptions & { width: number } = { ...withoutDate, showSeconds: false };
-  const candidates = [
-    formatTimestamp(ms, options, now),
-    formatTimestamp(ms, withoutDate, now),
-    formatTimestamp(ms, minimal, now),
-  ];
-  for (const candidate of candidates) {
-    if (candidate.length <= options.width) {
-      return candidate;
-    }
-  }
-  const shortest = candidates[candidates.length - 1];
-  return shortest.length > options.width ? shortest.slice(0, options.width) : shortest;
-}
-
 function positiveTimestamp(value: number | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }

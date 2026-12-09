@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatForWidth, formatTimestamp, resolveTimestamps } from "../src/timestamps.js";
+import { formatTimestamp, resolveTimestamps } from "../src/timestamps.js";
 import type { FormatOptions } from "../src/timestamps.js";
 
 const bucharest: FormatOptions = {
@@ -67,32 +67,6 @@ describe("formatTimestamp", () => {
     const after = Date.UTC(2026, 2, 8, 7, 30, 0);
     expect(formatTimestamp(before, options, before)).toBe("01:30:00");
     expect(formatTimestamp(after, options, after)).toBe("03:30:00");
-  });
-});
-
-describe("formatForWidth", () => {
-  test("pastreaza varianta completa daca incape", () => {
-    expect(formatForWidth(base, { ...bucharest, width: 19 }, nextDay)).toBe("15.06.2026 09:30:45");
-  });
-
-  test("elimina data cand nu incape", () => {
-    expect(formatForWidth(base, { ...bucharest, width: 8 }, nextDay)).toBe("09:30:45");
-  });
-
-  test("elimina secundele cand nici ora cu secunde nu incape", () => {
-    expect(formatForWidth(base, { ...bucharest, width: 5 }, nextDay)).toBe("09:30");
-  });
-
-  test("intoarce sir gol pentru latime zero sau negativa", () => {
-    expect(formatForWidth(base, { ...bucharest, width: 0 }, nextDay)).toBe("");
-    expect(formatForWidth(base, { ...bucharest, width: -4 }, nextDay)).toBe("");
-  });
-
-  test("nu depaseste niciodata latimea pozitiva", () => {
-    for (let width = 1; width <= 24; width += 1) {
-      const result = formatForWidth(base, { ...bucharest, width }, nextDay);
-      expect(result.length).toBeLessThanOrEqual(width);
-    }
   });
 });
 
