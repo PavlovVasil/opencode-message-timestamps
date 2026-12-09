@@ -21,20 +21,43 @@ Pre-1.0: this plugin relies on OpenCode's internal render tree, so it may break 
 
 ## Install
 
-Build the local directory once:
+Run the installer:
 
 ```sh
-bun install
-bun run build
+npx opencode-message-timestamps
 ```
 
-On WSL2/Linux, add the local directory to the `plugins` array in `~/.config/opencode/cli.json`:
+It writes the plugin entry to OpenCode's TUI config:
+
+- WSL2/Linux/macOS: `$XDG_CONFIG_HOME/opencode/cli.json`, or `~/.config/opencode/cli.json` when `XDG_CONFIG_HOME` is unset.
+- Windows: `%APPDATA%\opencode\cli.json`.
+
+On a TTY it asks for confirmation; non-interactive runs need `--yes`. Use `--dry-run` to print the plan without writing. The command is idempotent and creates a `cli.json.bak-YYYYMMDD-HHmmss` backup before modifying an existing file.
+
+Remove the plugin with:
+
+```sh
+npx opencode-message-timestamps uninstall
+```
+
+If OpenCode is not installed, the installer prints the official installation commands and exits 1:
+
+```sh
+curl -fsSL https://opencode.ai/install | bash
+npm i -g opencode-ai
+```
+
+Alternatively, let OpenCode register the package itself:
+
+```sh
+opencode plugin add opencode-message-timestamps
+```
+
+Or add the bare package name manually to the `plugins` array:
 
 ```json
 {
-  "plugins": [
-    { "package": "/absolute/path/to/opencode-message-timestamps" }
-  ]
+  "plugins": ["opencode-message-timestamps"]
 }
 ```
 
