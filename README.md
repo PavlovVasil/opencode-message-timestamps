@@ -15,9 +15,35 @@ Pre-1.0: this plugin relies on OpenCode's internal render tree, so it may break 
 - The stamp colour is derived from the target text leaf's own `fg`: RGB channels are scaled by 0.85 and alpha is kept, giving a dimmer variant of the theme colour. When no usable `fg` exists, a fixed grey (`150, 150, 150`) is used.
 - Duplicates are suppressed by a shared dedupe store keyed by session and message, plus a message-list signature and per-leaf WeakSets. This keeps exactly one stamp per position even though the host loads the plugin module twice. The same message id in two different sessions is stamped once per session.
 
-## Toggle
+## Toggle and settings
 
-`/timestamp` (also listed in the command palette as "Toggle message timestamps") switches stamps on or off. The state is persisted in the host plugin storage, so it survives restarts. Turning it off removes all stamps immediately; turning it on restores exactly one stamp per position. Cleanup is idempotent.
+`/timestamp` (also listed in the command palette as "Toggle message timestamps") switches all stamps on or off. `/timestamp-settings` opens a native dialog listing `enabled`, `userMessages`, `assistantMessages`, `showDate`, `showSeconds` and `showSessionPanel` with their current values, plus `Done`. Selecting a switch saves it and reopens the dialog, so several options can be changed in a row; `Done` or Esc closes it. `panelCollapsed` is not in the dialog: clicking the session panel title collapses or expands it.
+
+Both commands write `message-timestamps.json` and apply the change immediately, so they always agree. A switch is written first and applied only when the write succeeded: on failure the dialog reports it, the previous value stays in force, and `/timestamp` leaves the toggle as it was. On success, turning stamps off removes all stamps immediately; turning them on restores exactly one stamp per position. Cleanup is idempotent.
+
+## Settings file
+
+The settings file sits next to the `cli.json` the installer writes:
+
+- WSL2/Linux/macOS: `$XDG_CONFIG_HOME/opencode/message-timestamps.json`, or `~/.config/opencode/message-timestamps.json` when `XDG_CONFIG_HOME` is unset.
+- Windows: `%APPDATA%\opencode\message-timestamps.json`; when `%APPDATA%` is unset, `~/AppData/Roaming/opencode/message-timestamps.json`.
+
+Precedence is the file, then the plugin options, then the defaults. A missing file falls back to the options; a file with valid JSON but a wrong value type keeps the default for that key only; malformed JSON yields the defaults.
+
+Writes go through the same hardened writer as the installer: an existing file is backed up as `message-timestamps.json.bak-<12 hex chars>` before it is replaced, a symlink is refused, and a failed write leaves the previous settings active. The default plugin options are:
+
+```json
+{
+  "enabled": true,
+  "userMessages": true,
+  "assistantMessages": true,
+  "showDate": true,
+  "showSeconds": true,
+  "showSessionPanel": true
+}
+```
+
+Unknown keys are ignored, and malformed values fall back to the defaults.
 
 ## Install
 
@@ -63,19 +89,7 @@ Or add the bare package name manually to the `plugins` array:
 }
 ```
 
-Optional plugin options arrive as `context.options` (defaults shown):
-
-```json
-{
-  "enabled": true,
-  "userMessages": true,
-  "assistantMessages": true,
-  "showDate": true,
-  "showSeconds": true
-}
-```
-
-Unknown keys are ignored, and malformed values fall back to the defaults. The `/timestamp` toggle is persisted separately; both it and `enabled` must be on for stamps to appear.
+Optional plugin options arrive as `context.options` and are used only when the settings file is absent; see [Settings file](#settings-file) for the shape and precedence.
 
 ## Known limitations
 
@@ -92,7 +106,7 @@ Untested: native Windows, macOS, non-WSL Linux, SSH sessions, containers, and th
 
 ## Non-invasive
 
-The installer writes only OpenCode's `cli.json` and its `cli.json.bak-*` backups. The plugin itself persists only the on/off toggle in host plugin storage; no message data, prompts, or model context are stored or modified. There is no network access, telemetry, or background timer. Turning stamps off clears all tracked stamps immediately, and the frame hook is removed when the plugin unloads.
+The installer writes only OpenCode's `cli.json` and its `cli.json.bak-*` backups. The plugin itself persists only `message-timestamps.json` (and its `message-timestamps.json.bak-*` backup) plus the panel state; no message data, prompts, or model context are stored or modified. There is no network access, telemetry, or background timer. Turning stamps off clears all tracked stamps immediately, and the frame hook is removed when the plugin unloads.
 
 ## Development
 

@@ -7,6 +7,9 @@ import { validateConfig } from "./config.js";
 import type { Config } from "./config.js";
 import { createSessionPanel, sessionPanelRows } from "./session-panel.js";
 import { loadSettingsFile, resolveSettingsPath, saveSettingsFile } from "./settings-file.js";
+import { openSettingsDialog, toggleSetting } from "./settings-dialog.js";
+
+export { openSettingsDialog } from "./settings-dialog.js";
 import { summarizeSession } from "./session-summary.js";
 import type { SessionSummary } from "./session-summary.js";
 
@@ -148,16 +151,24 @@ const plugin = {
       let config: Config = existsSync(settingsPath)
         ? loadSettingsFile(settingsPath)
         : validateConfig((context.options ?? undefined) as unknown);
-      const [stamps, setStamps] = context.storage.store("message-timestamps", {
-        initial: { enabled: true },
-      });
-      const getConfig = (): Config => ({ ...config, enabled: config.enabled && stamps.enabled !== false });
+      const getConfig = (): Config => config;
+      const persist = (next: Config): string | null => saveSettingsFile(settingsPath, next);
+      const applyConfig = (next: Config): void => {
+        Object.assign(config, next);
+        adapter?.setEnabled(config.enabled);
+        adapter?.clearStamps(config.enabled);
+        try {
+          context.renderer.requestRender();
+        } catch {
+          // renderer may already be torn down
+        }
+      };
       adapter = createAdapter({
         getConfig,
         now,
         onError: () => notify(),
       });
-      adapter.setEnabled(stamps.enabled !== false);
+      adapter.setEnabled(config.enabled);
 
       if (typeof context.keymap?.layer === "function") {
         context.keymap.layer(() => ({
@@ -168,24 +179,33 @@ const plugin = {
               title: "Toggle message timestamps",
               group: "System",
               palette: true,
-              slash: { name: "timestamp", arguments: true },
+              slash: { name: "timestamp" },
               run: async () => {
-                const next = stamps.enabled === false;
-                await setStamps((draft) => {
-                  draft.enabled = next;
-                });
-                adapter?.setEnabled(next);
-                adapter?.clearStamps(next);
                 try {
-                  context.renderer.requestRender();
+                  const next = toggleSetting(config, "enabled");
+                  if (persist(next) === null) {
+                    notify();
+                    return;
+                  }
+                  applyConfig(next);
+                  try {
+                    context.ui.toast.show({ message: next.enabled ? "Timestamps on" : "Timestamps off", variant: "info" });
+                  } catch {
+                    // toasts are best-effort
+                  }
                 } catch {
-                  // renderer may already be torn down
+                  notify();
                 }
-                try {
-                  context.ui.toast.show({ message: next ? "Timestamps on" : "Timestamps off", variant: "info" });
-                } catch {
-                  // toasts are best-effort
-                }
+              },
+            },
+            {
+              id: "message-timestamps.settings",
+              title: "Message timestamp settings",
+              group: "System",
+              palette: true,
+              slash: { name: "timestamp-settings" },
+              run: async () => {
+                await openSettingsDialog(context.ui.dialog, getConfig, applyConfig, persist, notify);
               },
             },
           ],
@@ -196,7 +216,7 @@ const plugin = {
         panel = createSessionPanel(context.renderer, {
           onToggle: () => {
             config.panelCollapsed = !config.panelCollapsed;
-            if (saveSettingsFile(settingsPath, config) === null) {
+            if (persist(config) === null) {
               config.panelCollapsed = !config.panelCollapsed;
               notify();
               return;

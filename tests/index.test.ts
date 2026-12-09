@@ -38,6 +38,15 @@ type Recorder = {
   released: number;
   callbacks: Array<() => Promise<void>>;
   toasts: string[];
+  commands: FakeCommand[];
+  dialogOptions: Array<Array<{ title: string; value: string }>>;
+  dialogAlerts: string[];
+  dialogReplies: Array<string | undefined>;
+};
+
+type FakeCommand = {
+  slash?: { name?: string };
+  run?: () => void | false | Promise<void>;
 };
 
 type FakeClaim = {
@@ -56,7 +65,7 @@ type FakeRenderer = {
   requestRender: () => void;
 };
 
-type LayerShape = { commands?: ReadonlyArray<{ slash?: { name?: string } }> };
+type LayerShape = { commands?: readonly FakeCommand[] };
 
 type ContextOptions = {
   settingsPath?: string;
@@ -90,6 +99,7 @@ function fakeContext(renderer: unknown, recorder: Recorder, extra: ContextOption
       layer: (factory: () => LayerShape) => {
         recorder.layers += 1;
         for (const command of factory().commands ?? []) {
+          recorder.commands.push(command);
           if (command.slash?.name !== undefined) {
             recorder.slashes.push(command.slash.name);
           }
@@ -103,6 +113,15 @@ function fakeContext(renderer: unknown, recorder: Recorder, extra: ContextOption
         },
       },
       router: { current: () => ({ sessionID: "session-1" }) },
+      dialog: {
+        select: async (options: { options: ReadonlyArray<{ title: string; value: string }> }) => {
+          recorder.dialogOptions.push(options.options.map((option) => ({ title: option.title, value: option.value })));
+          return recorder.dialogReplies.shift();
+        },
+        alert: async (options: { title: string; message: string }) => {
+          recorder.dialogAlerts.push(options.message);
+        },
+      },
       slot: (claim: FakeClaim) => {
         recorder.claims.push(claim);
         return () => {
@@ -122,7 +141,27 @@ function fakeContext(renderer: unknown, recorder: Recorder, extra: ContextOption
 }
 
 function newRecorder(): Recorder {
-  return { frames: 0, layers: 0, slashes: [], claims: [], released: 0, callbacks: [], toasts: [] };
+  return {
+    frames: 0,
+    layers: 0,
+    slashes: [],
+    claims: [],
+    released: 0,
+    callbacks: [],
+    toasts: [],
+    commands: [],
+    dialogOptions: [],
+    dialogAlerts: [],
+    dialogReplies: [],
+  };
+}
+
+async function runSlash(recorder: Recorder, name: string): Promise<void> {
+  const command = recorder.commands.find((candidate) => candidate.slash?.name === name);
+  if (command?.run === undefined) {
+    throw new Error(`no command named ${name}`);
+  }
+  await command.run();
 }
 
 type FakeBox = { options: { onMouseDown: () => void }; children: Array<{ content: string }> };
@@ -162,7 +201,7 @@ describe("plugin setup frame callback", () => {
 
     expect(recorder.frames).toBe(1);
     expect(recorder.layers).toBe(2);
-    expect(recorder.slashes).toEqual(["timestamp", "timestamp"]);
+    expect(recorder.slashes).toEqual(["timestamp", "timestamp-settings", "timestamp", "timestamp-settings"]);
   });
 
   test("cleanup then setup with the same renderer registers again", () => {
@@ -301,5 +340,48 @@ describe("plugin settings wiring", () => {
     expect(recorder.toasts).toHaveLength(1);
     await runFrame(recorder);
     expect(panelContent(recorder)).toContain("▾ Session Timestamp");
+  });
+
+  test("the settings command opens the dialog and persists a flip", async () => {
+    const settingsPath = tempSettings("dialog");
+    writeFileSync(settingsPath, JSON.stringify({ enabled: true, showSeconds: true }));
+    const recorder = newRecorder();
+    recorder.dialogReplies.push("showSeconds", "done");
+    plugin.setup(fakeContext(fakeRenderer(recorder), recorder, { settingsPath }));
+
+    await runSlash(recorder, "timestamp-settings");
+
+    expect(recorder.dialogOptions).toHaveLength(2);
+    expect(recorder.dialogOptions[0]?.map((option) => option.title)).toContain("showSeconds: on");
+    expect(recorder.dialogOptions[1]?.map((option) => option.title)).toContain("showSeconds: off");
+    expect(recorder.dialogOptions[0]?.map((option) => option.value)).not.toContain("panelCollapsed");
+    expect(loadSettingsFile(settingsPath).showSeconds).toBe(false);
+  });
+
+  test("a dismissed settings dialog writes nothing", async () => {
+    const settingsPath = tempSettings("dismissed");
+    writeFileSync(settingsPath, JSON.stringify({ showSeconds: true }));
+    const recorder = newRecorder();
+    plugin.setup(fakeContext(fakeRenderer(recorder), recorder, { settingsPath }));
+
+    await runSlash(recorder, "timestamp-settings");
+
+    expect(recorder.dialogOptions).toHaveLength(1);
+    expect(recorder.dialogAlerts).toHaveLength(0);
+    expect(loadSettingsFile(settingsPath).showSeconds).toBe(true);
+  });
+
+  test("the timestamp command and the dialog share one config", async () => {
+    const settingsPath = tempSettings("shared");
+    writeFileSync(settingsPath, JSON.stringify({ enabled: true }));
+    const recorder = newRecorder();
+    plugin.setup(fakeContext(fakeRenderer(recorder), recorder, { settingsPath }));
+
+    await runSlash(recorder, "timestamp");
+    expect(loadSettingsFile(settingsPath).enabled).toBe(false);
+
+    await runSlash(recorder, "timestamp-settings");
+    expect(recorder.dialogOptions[0]?.map((option) => option.title)).toContain("enabled: off");
+    expect(recorder.toasts).toContain("Timestamps off");
   });
 });
