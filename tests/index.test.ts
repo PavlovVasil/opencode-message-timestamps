@@ -251,7 +251,7 @@ describe("plugin settings wiring", () => {
 
     await runFrame(recorder);
 
-    expect(panelContent(recorder)).toContain("Session Timestamp ▸");
+    expect(panelContent(recorder)).toContain("▸ Session Timestamp");
   });
 
   test("plugin options are used when the settings file is absent", async () => {
@@ -261,7 +261,7 @@ describe("plugin settings wiring", () => {
 
     await runFrame(recorder);
 
-    expect(panelContent(recorder)).toContain("Session Timestamp ▸");
+    expect(panelContent(recorder)).toContain("▸ Session Timestamp");
   });
 
   test("a malformed settings file loads the defaults", async () => {
@@ -272,7 +272,7 @@ describe("plugin settings wiring", () => {
 
     await runFrame(recorder);
 
-    expect(panelContent(recorder)).toContain("Session Timestamp ▾");
+    expect(panelContent(recorder)).toContain("▾ Session Timestamp");
   });
 
   test("clicking the panel flips, saves and re-renders", async () => {
@@ -285,7 +285,7 @@ describe("plugin settings wiring", () => {
     expect(loadSettingsFile(settingsPath).panelCollapsed).toBe(true);
 
     await runFrame(recorder);
-    expect(panelContent(recorder)).toContain("Session Timestamp ▸");
+    expect(panelContent(recorder)).toContain("▸ Session Timestamp");
 
     panelBox(recorder).options.onMouseDown();
     expect(loadSettingsFile(settingsPath).panelCollapsed).toBe(false);
@@ -300,6 +300,6 @@ describe("plugin settings wiring", () => {
 
     expect(recorder.toasts).toHaveLength(1);
     await runFrame(recorder);
-    expect(panelContent(recorder)).toContain("Session Timestamp ▾");
+    expect(panelContent(recorder)).toContain("▾ Session Timestamp");
   });
 });

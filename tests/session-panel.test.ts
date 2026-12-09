@@ -1,5 +1,26 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import type { RenderContext } from "@opentui/core";
+
+type BoxOptions = { flexDirection: string; gap: number; onMouseDown: () => void };
+
+const boxes: BoxOptions[] = [];
+
+mock.module("@opentui/core", () => ({
+  BoxRenderable: class {
+    constructor(_renderer: unknown, options: BoxOptions) {
+      boxes.push(options);
+    }
+    add(_child: unknown): void {}
+    remove(_child: unknown): void {}
+  },
+  TextRenderable: class {
+    content: string;
+    constructor(_renderer: unknown, options: { content?: string }) {
+      this.content = options.content ?? "";
+    }
+  },
+}));
+
 import { DEFAULT_CONFIG } from "../src/config.js";
 import { createSessionPanel, sessionPanelRows } from "../src/session-panel.js";
 import type { PanelBox, PanelText, SessionPanelOptions } from "../src/session-panel.js";
@@ -19,19 +40,18 @@ describe("sessionPanelRows", () => {
     expect(sessionPanelRows(summary, { ...DEFAULT_CONFIG, showSessionPanel: false }, now)).toEqual([]);
   });
 
-  test("renders an expanded header plus start, last activity and duration", () => {
+  test("renders an expanded header with the icon first plus aligned bulleted details", () => {
     const rows = sessionPanelRows(summary, DEFAULT_CONFIG, now);
     expect(rows).toHaveLength(4);
-    expect(rows[0]).toBe("Session Timestamp ▾");
-    expect(rows[1]).toContain(localTime(summary.startedAt));
-    expect(rows[2]).toContain(localTime(summary.lastActivityAt));
-    expect(rows[2]).toContain("(2m ago)");
-    expect(rows[3]).toContain("44m");
+    expect(rows[0]).toBe("▾ Session Timestamp");
+    expect(rows[1]).toBe(`• Started   ${localTime(summary.startedAt)}`);
+    expect(rows[2]).toBe(`• Last      ${localTime(summary.lastActivityAt)} (2m ago)`);
+    expect(rows[3]).toBe("• Duration  44m");
   });
 
   test("renders only the collapsed header while collapsed", () => {
     const rows = sessionPanelRows(summary, { ...DEFAULT_CONFIG, panelCollapsed: true }, now);
-    expect(rows).toEqual(["Session Timestamp ▸"]);
+    expect(rows).toEqual(["▸ Session Timestamp"]);
   });
 
   test("never shows a negative age when now is before the last activity", () => {
@@ -40,65 +60,95 @@ describe("sessionPanelRows", () => {
   });
 });
 
+type FakeBox = PanelBox & { children: unknown[]; removed: unknown[] };
+
+const fakeBox = (): FakeBox => {
+  const children: unknown[] = [];
+  const removed: unknown[] = [];
+  return {
+    children,
+    removed,
+    add: (child: unknown): void => {
+      children.push(child);
+    },
+    remove: (child: unknown): void => {
+      const at = children.indexOf(child);
+      if (at >= 0) {
+        children.splice(at, 1);
+      }
+      removed.push(child);
+    },
+  };
+};
+
+type Harness = {
+  box: FakeBox;
+  texts: PanelText[];
+  handler: { current: (() => void) | null };
+};
+
+const newHarness = (): Harness => ({ box: fakeBox(), texts: [], handler: { current: null } });
+
+const panelWith = (onToggle: () => void = () => {}, harness: Harness = newHarness()): ReturnType<typeof createSessionPanel> => {
+  const options: SessionPanelOptions = {
+    onToggle,
+    createBox: (_renderer: RenderContext, handler: () => void): PanelBox => {
+      harness.handler.current = handler;
+      return harness.box;
+    },
+    createText: (_renderer: RenderContext): PanelText => {
+      const text: PanelText = { content: "" };
+      harness.texts.push(text);
+      return text;
+    },
+  };
+  return createSessionPanel({} as RenderContext, options);
+};
+
 describe("createSessionPanel", () => {
-  const renderer = {} as RenderContext;
-
-  type Harness = {
-    panel: ReturnType<typeof createSessionPanel>;
-    text: PanelText;
-    handler: { current: (() => void) | null };
-  };
-
-  const panelWith = (
-    onToggle: () => void = () => {},
-    harness: Harness = { panel: {} as ReturnType<typeof createSessionPanel>, text: { content: "" }, handler: { current: null } },
-  ): ReturnType<typeof createSessionPanel> => {
-    const options: SessionPanelOptions = {
-      onToggle,
-      createBox: (_renderer: RenderContext, handler: () => void): PanelBox => {
-        harness.handler.current = handler;
-        return { add: (_child: unknown): void => {} };
-      },
-      createText: (_renderer: RenderContext): PanelText => {
-        harness.text = { content: "" };
-        return harness.text;
-      },
-    };
-    harness.panel = createSessionPanel(renderer, options);
-    return harness.panel;
-  };
-
-  const newHarness = (): Harness => ({
-    panel: {} as ReturnType<typeof createSessionPanel>,
-    text: { content: "" },
-    handler: { current: null },
-  });
-
-  test("creates one box holding one empty text node", () => {
+  test("builds one box holding a header text and a details text", () => {
     const harness = newHarness();
     const panel = panelWith(() => {}, harness);
     expect(panel.nodes).toHaveLength(1);
-    expect(harness.text.content).toBe("");
+    expect(harness.texts).toHaveLength(2);
+    expect(harness.texts[0]?.content).toBe("");
+    expect(harness.texts[1]?.content).toBe("");
+    expect(harness.box.children).toEqual([harness.texts[0], harness.texts[1]]);
   });
 
-  test("update joins rows into the single node", () => {
+  test("the default box is a gap 1 column with the toggle handler", () => {
+    const panel = createSessionPanel({} as RenderContext, { onToggle: () => {} });
+    const options = boxes[0];
+    expect(options?.gap).toBe(1);
+    expect(options?.flexDirection).toBe("column");
+    expect(typeof options?.onMouseDown).toBe("function");
+    expect(panel.nodes).toHaveLength(1);
+  });
+
+  test("update splits the header from the bulleted detail rows", () => {
     const harness = newHarness();
     const panel = panelWith(() => {}, harness);
-    panel.update(["a", "b"]);
-    expect(harness.text.content).toBe("a\nb");
-    panel.update(["Session Timestamp ▸"]);
-    expect(harness.text.content).toBe("Session Timestamp ▸");
-    panel.update([]);
-    expect(harness.text.content).toBe("");
+    panel.update(["▾ Session Timestamp", "• Started  10:00", "• Duration 44m"]);
+    expect(harness.texts[0]?.content).toBe("▾ Session Timestamp");
+    expect(harness.texts[1]?.content).toBe("• Started  10:00\n• Duration 44m");
   });
 
-  test("repeated update keeps the same node", () => {
-    const panel = panelWith();
-    const first = panel.nodes[0];
-    panel.update(["x"]);
-    panel.update(["y"]);
-    expect(panel.nodes).toEqual([first]);
-    expect(panel.nodes).toHaveLength(1);
+  test("collapsing blanks and detaches the details text, expanding re-attaches it", () => {
+    const harness = newHarness();
+    const panel = panelWith(() => {}, harness);
+    const details = harness.texts[1];
+    panel.update(["▾ Session Timestamp", "• Started  10:00"]);
+    expect(harness.box.children).toHaveLength(2);
+    panel.update(["▸ Session Timestamp"]);
+    expect(harness.texts[0]?.content).toBe("▸ Session Timestamp");
+    expect(details?.content).toBe("");
+    expect(harness.box.children).toEqual([harness.texts[0]]);
+    expect(harness.box.removed).toEqual([details]);
+    panel.update(["▸ Session Timestamp"]);
+    expect(harness.box.removed).toHaveLength(1);
+    panel.update(["▾ Session Timestamp", "• Last     10:01 (1m ago)"]);
+    expect(details?.content).toBe("• Last     10:01 (1m ago)");
+    expect(harness.box.children).toEqual([harness.texts[0], details]);
   });
 
   test("the box mouse handler calls onToggle", () => {
@@ -115,12 +165,12 @@ describe("createSessionPanel", () => {
   test("a throwing content setter cannot escape update", () => {
     const harness = newHarness();
     const panel = panelWith(() => {}, harness);
-    Object.defineProperty(harness.text, "content", {
+    Object.defineProperty(harness.texts[0] as PanelText, "content", {
       get: () => "",
       set: () => {
         throw new Error("boom");
       },
     });
-    expect(() => panel.update(["a", "b"])).not.toThrow();
+    expect(() => panel.update(["▾ Session Timestamp", "• Started  10:00"])).not.toThrow();
   });
 });

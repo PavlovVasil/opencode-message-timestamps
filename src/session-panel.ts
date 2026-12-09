@@ -14,22 +14,23 @@ export function sessionPanelRows(summary: SessionSummary | null, config: Config,
   if (summary === null || !config.showSessionPanel) {
     return [];
   }
-  const header = config.panelCollapsed ? `${TITLE} ▸` : `${TITLE} ▾`;
+  const header = config.panelCollapsed ? `▸ ${TITLE}` : `▾ ${TITLE}`;
   if (config.panelCollapsed) {
     return [header];
   }
   const age = formatElapsed(Math.max(0, now - summary.lastActivityAt));
+  const detail = (label: string, value: string): string => `• ${label.padEnd(10)}${value}`;
   return [
     header,
-    `Started  ${clock(summary.startedAt)}`,
-    `Last     ${clock(summary.lastActivityAt)} (${age} ago)`,
-    `Duration ${formatElapsed(summary.elapsedMs)}`,
+    detail("Started", clock(summary.startedAt)),
+    detail("Last", `${clock(summary.lastActivityAt)} (${age} ago)`),
+    detail("Duration", formatElapsed(summary.elapsedMs)),
   ];
 }
 
 export type PanelText = { content: string };
 
-export type PanelBox = { add?(child: unknown): void };
+export type PanelBox = { add?(child: unknown): void; remove?(child: unknown): void };
 
 export type SessionPanel = { readonly nodes: unknown[]; update(rows: readonly string[]): void };
 
@@ -40,32 +41,49 @@ export type SessionPanelOptions = {
 };
 
 const defaultCreateBox = (renderer: RenderContext, onMouseDown: () => void): PanelBox =>
-  new BoxRenderable(renderer, { flexDirection: "column", gap: 0, onMouseDown }) as unknown as PanelBox;
+  new BoxRenderable(renderer, { flexDirection: "column", gap: 1, onMouseDown }) as unknown as PanelBox;
 
 const defaultCreateText = (renderer: RenderContext): PanelText =>
   new TextRenderable(renderer, { content: "" }) as unknown as PanelText;
 
+function setContent(node: PanelText, content: string): void {
+  if (node.content !== content) {
+    node.content = content;
+  }
+}
+
 export function createSessionPanel(renderer: RenderContext, options: SessionPanelOptions): SessionPanel {
   const onMouseDown = (): void => options.onToggle();
   let box: PanelBox | null = null;
-  let text: PanelText | null = null;
+  let header: PanelText | null = null;
+  let details: PanelText | null = null;
+  let attached = false;
   try {
     box = (options.createBox ?? defaultCreateBox)(renderer, onMouseDown);
-    text = (options.createText ?? defaultCreateText)(renderer);
-    box.add?.(text);
+    header = (options.createText ?? defaultCreateText)(renderer);
+    details = (options.createText ?? defaultCreateText)(renderer);
+    box.add?.(header);
+    box.add?.(details);
+    attached = true;
   } catch {
     // a broken renderer must not break registration
   }
   return {
     nodes: box === null ? [] : [box as unknown],
     update(rows: readonly string[]): void {
-      if (text === null) {
+      if (box === null || header === null || details === null) {
         return;
       }
       try {
-        const content = rows.length === 0 ? "" : rows.join("\n");
-        if (text.content !== content) {
-          text.content = content;
+        setContent(header, rows[0] ?? "");
+        const detail = rows.slice(1).join("\n");
+        setContent(details, detail);
+        if (detail === "" && attached) {
+          box.remove?.(details);
+          attached = false;
+        } else if (detail !== "" && !attached) {
+          box.add?.(details);
+          attached = true;
         }
       } catch {
         // a hostile node must not break the frame
