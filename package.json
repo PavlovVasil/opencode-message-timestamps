@@ -38,6 +38,11 @@
   "peerDependencies": {
     "@opentui/core": ">=0.8.0"
   },
+  "peerDependenciesMeta": {
+    "@opentui/core": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@opencode/plugin": "^2.4.6",
     "@opentui/core": "^0.9.17",
