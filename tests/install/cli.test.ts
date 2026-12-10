@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -107,5 +107,18 @@ describe("cli", () => {
 
     expect(result.exitCode).toBe(0);
     expect(existsSync(join(home, ".config", "opencode", "cli.json"))).toBe(true);
+  });
+
+  test("--version and -v print the real package version", () => {
+    const home = mkdtempSync(join(tmpdir(), "mt-cli-"));
+    const emptyBin = join(home, "empty-bin");
+    mkdirSync(emptyBin, { recursive: true });
+    const pkg = JSON.parse(readFileSync(join(import.meta.dir, "../../package.json"), "utf8")) as { version: string };
+
+    for (const flag of ["--version", "-v"]) {
+      const result = runCli([flag], home, emptyBin);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.toString().trim()).toBe(`opencode-message-timestamps ${pkg.version}`);
+    }
   });
 });

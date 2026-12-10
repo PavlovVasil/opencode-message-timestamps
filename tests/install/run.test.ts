@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkS
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { runCommand } from "../../src/install/run.js";
-import type { FileSystemDeps, RunDeps } from "../../src/install/run.js";
+import type { FetchLike, FileSystemDeps, RunDeps } from "../../src/install/run.js";
 
 const NAME = "opencode-message-timestamps";
 
@@ -38,6 +38,87 @@ function setup(): { deps: RunDeps; root: string; configPath: string } {
 function installPlugin(deps: RunDeps): RunDeps {
   return { ...deps, probeOpenCode: async () => true };
 }
+
+function registry(version: string): FetchLike {
+  return async () => ({ ok: true, status: 200, json: async () => ({ version }) });
+}
+
+describe("runCommand version and update", () => {
+  test("--version and -v print the package version", async () => {
+    const { deps } = setup();
+    for (const flag of ["--version", "-v"]) {
+      const result = await runCommand([flag], { ...deps, version: "0.5.1" });
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toEqual(["opencode-message-timestamps 0.5.1"]);
+    }
+  });
+
+  test("update reports a newer release with the follow-up lines", async () => {
+    const { deps } = setup();
+    const result = await runCommand(["update"], { ...deps, version: "0.5.1", fetch: registry("0.6.0") });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toEqual([
+      "Update available: 0.5.1 → 0.6.0",
+      "Run: bunx opencode-message-timestamps@latest",
+      "Restart OpenCode fully to load the new version.",
+    ]);
+  });
+
+  test("update reports up to date", async () => {
+    const { deps } = setup();
+    const result = await runCommand(["update"], { ...deps, version: "0.5.1", fetch: registry("0.5.1") });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toEqual(["Up to date: 0.5.1"]);
+  });
+
+  test("update never claims an update for older or unparsable remote versions", async () => {
+    const { deps } = setup();
+    for (const remote of ["0.4.0", "next", "0.5"]) {
+      const result = await runCommand(["update"], { ...deps, version: "0.5.1", fetch: registry(remote) });
+      expect(result.exitCode).toBe(0);
+      expect(result.output.join("\n")).not.toContain("Update available");
+      expect(result.output.join("\n")).toContain(remote);
+    }
+  });
+
+  test("update maps fetch, HTTP and JSON failures to one line, exit 1", async () => {
+    const { deps } = setup();
+    const cases: FetchLike[] = [
+      async () => {
+        throw new Error("boom");
+      },
+      async () => ({ ok: false, status: 500, json: async () => ({}) }),
+      async () => ({ ok: true, status: 200, json: async () => ({}) }),
+      async () => ({ ok: true, status: 200, json: async () => null }),
+    ];
+    for (const fetchImpl of cases) {
+      const result = await runCommand(["update"], { ...deps, version: "0.5.1", fetch: fetchImpl });
+      expect(result.exitCode).toBe(1);
+      expect(result.output).toHaveLength(1);
+      expect(result.output[0]).toContain("Update check failed");
+    }
+  });
+
+  test("update skips the config and OpenCode probing", async () => {
+    const { deps, configPath } = setup();
+    let probes = 0;
+    const result = await runCommand(["update"], {
+      ...deps,
+      version: "0.5.1",
+      fetch: registry("0.6.0"),
+      probeOpenCode: async () => {
+        probes += 1;
+        return false;
+      },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(probes).toBe(0);
+    expect(existsSync(configPath)).toBe(false);
+  });
+});
 
 describe("runCommand install", () => {
   test("creates cli.json with the bare plugin name", async () => {
@@ -194,6 +275,8 @@ describe("runCommand uninstall", () => {
     const output = result.output.join("\n");
     expect(output).toContain("Usage:");
     expect(output).toContain("--dry-run");
+    expect(output).toContain("update");
+    expect(output).toContain("--version");
   });
 
   test("--help never writes the config", async () => {

@@ -17,13 +17,22 @@ export type RunDeps = {
   isTTY: boolean;
   fileSystem: FileSystemDeps;
   probeOpenCode(execute: boolean): Promise<boolean>;
+  version?: string;
+  fetch?: FetchLike;
 };
+
+export type RegistryResponse = { ok: boolean; status: number; json(): Promise<unknown> };
+
+export type FetchLike = (url: string, init?: { signal?: AbortSignal }) => Promise<RegistryResponse>;
 
 export type RunResult = { exitCode: number; output: string[] };
 
 const NAME = "opencode-message-timestamps";
-const USAGE = "Usage: opencode-message-timestamps [install|uninstall] [--dry-run] [--yes] [--help]";
+const USAGE =
+  "Usage: opencode-message-timestamps [install|uninstall|update] [--dry-run] [--yes] [--version] [--help]";
 const MANUAL_SNIPPET = `{ "plugins": ["${NAME}"] }`;
+const REGISTRY_URL = `https://registry.npmjs.org/${NAME}/latest`;
+const FETCH_TIMEOUT_MS = 5000;
 
 function manualFix(configPath: string): string[] {
   return [
@@ -47,10 +56,10 @@ function planLines(action: "install" | "uninstall", configPath: string): string[
   return [`Config: ${configPath}`, `Action: ${action} ${NAME}`];
 }
 
-type Parsed = { command: "install" | "uninstall"; dryRun: boolean; yes: boolean };
+type Parsed = { command: "install" | "uninstall" | "update"; dryRun: boolean; yes: boolean };
 
 function parseArgs(argv: string[]): Parsed | null {
-  let command: "install" | "uninstall" = "install";
+  let command: "install" | "uninstall" | "update" = "install";
   let dryRun = false;
   let yes = false;
   for (const arg of argv) {
@@ -58,6 +67,8 @@ function parseArgs(argv: string[]): Parsed | null {
       command = "install";
     } else if (arg === "uninstall") {
       command = "uninstall";
+    } else if (arg === "update") {
+      command = "update";
     } else if (arg === "--dry-run") {
       dryRun = true;
     } else if (arg === "--yes") {
@@ -79,6 +90,69 @@ async function confirm(promptText: string): Promise<boolean> {
   }
 }
 
+type ParsedVersion = [number, number, number];
+
+function parseVersion(value: string): ParsedVersion | null {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(value.trim());
+  return match === null ? null : [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+function compareVersions(left: ParsedVersion, right: ParsedVersion): number {
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) {
+      return left[index] - right[index];
+    }
+  }
+  return 0;
+}
+
+function payloadVersion(payload: unknown): string | null {
+  if (typeof payload !== "object" || payload === null) {
+    return null;
+  }
+  const value = (payload as { version?: unknown }).version;
+  return typeof value === "string" ? value : null;
+}
+
+async function runUpdate(deps: RunDeps): Promise<RunResult> {
+  const local = deps.version ?? "0.0.0";
+  const fetchImpl = deps.fetch ?? globalThis.fetch;
+  let remote: string;
+  try {
+    const response = await fetchImpl(REGISTRY_URL, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    if (!response.ok) {
+      return { exitCode: 1, output: [`Update check failed: registry returned HTTP ${response.status}.`] };
+    }
+    const version = payloadVersion(await response.json());
+    if (version === null) {
+      return { exitCode: 1, output: ["Update check failed: registry response has no version."] };
+    }
+    remote = version;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { exitCode: 1, output: [`Update check failed: ${message}`] };
+  }
+  const localVersion = parseVersion(local);
+  const remoteVersion = parseVersion(remote);
+  if (localVersion !== null && remoteVersion !== null) {
+    const order = compareVersions(remoteVersion, localVersion);
+    if (order === 0) {
+      return { exitCode: 0, output: [`Up to date: ${local}`] };
+    }
+    if (order > 0) {
+      return {
+        exitCode: 0,
+        output: [
+          `Update available: ${local} → ${remote}`,
+          `Run: bunx ${NAME}@latest`,
+          "Restart OpenCode fully to load the new version.",
+        ],
+      };
+    }
+  }
+  return { exitCode: 0, output: [`Registry latest is ${remote}, which is not newer than ${local}.`] };
+}
+
 export async function runCommand(argv: string[], deps: RunDeps): Promise<RunResult> {
   if (argv.includes("--help") || argv.includes("-h")) {
     return {
@@ -88,16 +162,23 @@ export async function runCommand(argv: string[], deps: RunDeps): Promise<RunResu
         `Plugin: ${NAME}`,
         "Default command: install",
         "Use --dry-run to preview and --yes for non-interactive use.",
+        "Use update to check the registry for a newer release.",
       ],
     };
   }
-  const configPath = resolveConfigPath(deps.env, deps.platform, deps.home);
+  if (argv.includes("--version") || argv.includes("-v")) {
+    return { exitCode: 0, output: [`${NAME} ${deps.version ?? "0.0.0"}`] };
+  }
   const parsed = parseArgs(argv);
+  const configPath = resolveConfigPath(deps.env, deps.platform, deps.home);
   if (parsed === null) {
     return {
       exitCode: 1,
       output: [USAGE, ...manualFix(configPath)],
     };
+  }
+  if (parsed.command === "update") {
+    return runUpdate(deps);
   }
   try {
     const exists = deps.fileSystem.exists(configPath);

@@ -65,7 +65,9 @@ It writes the plugin entry to the TUI config OpenCode reads for plugins (the TUI
 
 On a TTY it asks for confirmation; use `--yes` for non-interactive runs. Use `--dry-run` to print the plan without writing, and `--help`/`-h` to print usage. The command is idempotent: a matching string entry or a `{ "package": "opencode-message-timestamps" }` object entry counts as already registered. Before modifying an existing file it creates `cli.json.bak-<12 hex chars>`.
 
-Exit codes: `0` for success, `--dry-run`, and `--help`/`-h`; `1` for failures and for non-TTY runs without `--yes`, which print the plan and exit `1`.
+`--version` (or `-v`) prints `opencode-message-timestamps <version>`. `update` checks npm only and prints either `Up to date: <version>` or `Update available: <local> → <latest>` with the follow-up command; see [Updating](#updating).
+
+Exit codes: `0` for success, `--dry-run`, `--version`/`-v`, `update` and `--help`/`-h`; `1` for failures (including a failed update check) and for non-TTY runs without `--yes`, which print the plan and exit `1`.
 
 Remove the plugin with:
 
@@ -96,6 +98,18 @@ Or add the bare package name manually to the `plugins` array:
 
 Optional plugin options arrive as `context.options` and are used only when the settings file is absent; see [Settings file](#settings-file) for the shape and precedence.
 
+## Updating
+
+OpenCode installs the plugin itself from the bare spec `opencode-message-timestamps`, so which version runs is decided by OpenCode's own install, not by this CLI. Check whether a newer release exists:
+
+```sh
+npx opencode-message-timestamps update
+```
+
+It fetches the npm `latest` dist-tag and prints either `Up to date: <version>` or `Update available: <local> → <latest>` followed by the command to run. It only checks: it never inspects or deletes OpenCode's cache, never writes `cli.json`, and never installs anything. When the registry is unreachable it prints one line and exits `1`.
+
+To update, run `bunx opencode-message-timestamps@latest` and restart OpenCode fully so it reloads the plugin.
+
 ## Known limitations
 
 - The `@opentui/core` peer range is `>=0.8.0` but development pins `^0.9.17`; only that pinned version is validated and other versions are untested.
@@ -111,7 +125,7 @@ Untested: native Windows, macOS, non-WSL Linux, SSH sessions, containers, and th
 
 ## Non-invasive
 
-The installer writes only OpenCode's `cli.json` and its `cli.json.bak-*` backups. The plugin itself persists only `message-timestamps.json` (and its `message-timestamps.json.bak-*` backup) plus the panel state; no message data, prompts, or model context are stored or modified. There is no network access, telemetry, or background timer. Turning stamps off clears all tracked stamps immediately, and the frame hook is removed when the plugin unloads.
+The installer writes only OpenCode's `cli.json` and its `cli.json.bak-*` backups. The plugin itself persists only `message-timestamps.json` (and its `message-timestamps.json.bak-*` backup) plus the panel state; no message data, prompts, or model context are stored or modified. The plugin makes no network access, telemetry, or background timer; only an explicit `update` command contacts the npm registry, read-only. Turning stamps off clears all tracked stamps immediately, and the frame hook is removed when the plugin unloads.
 
 ## Development
 
