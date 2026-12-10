@@ -330,6 +330,60 @@ describe("format rows", () => {
     expect(h.selects[1].current).toBe("datePattern");
   });
 
+  test("a cancelled pattern prompt reopens without saving", async () => {
+    const state = { config: { ...DEFAULT_CONFIG } };
+    const h = harness(["datePattern", "done"], undefined, [undefined]);
+    let saves = 0;
+
+    await openSettingsDialog(
+      h.dialog,
+      () => state.config,
+      (next) => {
+        state.config = next;
+      },
+      () => {
+        saves += 1;
+        return "backup";
+      },
+    );
+
+    expect(h.prompts).toHaveLength(1);
+    expect(saves).toBe(0);
+    expect(h.alerts).toHaveLength(0);
+    expect(state.config.datePattern).toBe("DD.MM.YYYY");
+    expect(h.selects).toHaveLength(2);
+    expect(h.selects[1].current).toBe("datePattern");
+  });
+
+  test("a rejected pattern prompt is reported and saves nothing", async () => {
+    const state = { config: { ...DEFAULT_CONFIG } };
+    const h = harness(["datePattern"], undefined, [new Error("prompt gone")]);
+    const reported: unknown[] = [];
+    let saves = 0;
+
+    await openSettingsDialog(
+      h.dialog,
+      () => state.config,
+      (next) => {
+        state.config = next;
+      },
+      () => {
+        saves += 1;
+        return "backup";
+      },
+      (error) => {
+        reported.push(error);
+      },
+    );
+
+    expect(h.prompts).toHaveLength(1);
+    expect(reported).toHaveLength(1);
+    expect((reported[0] as Error).message).toBe("prompt gone");
+    expect(saves).toBe(0);
+    expect(h.alerts).toHaveLength(0);
+    expect(state.config.datePattern).toBe("DD.MM.YYYY");
+  });
+
   test("a failed cycle save reverts and does not apply", async () => {
     const state = { config: { ...DEFAULT_CONFIG } };
     const h = harness(["hourFormat", "done"], () => null);
