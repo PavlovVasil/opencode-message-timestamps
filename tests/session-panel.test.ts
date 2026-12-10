@@ -24,9 +24,9 @@ mock.module("@opentui/core", () => ({
 import { DEFAULT_CONFIG } from "../src/config.js";
 import { createSessionPanel, sessionPanelRows } from "../src/session-panel.js";
 import type { PanelBox, PanelText, SessionPanelOptions } from "../src/session-panel.js";
+import { formatClock } from "../src/timestamps.js";
 
-const localTime = (ms: number): string =>
-  new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+const localTime = (ms: number): string => formatClock(ms, "locale", false);
 
 describe("sessionPanelRows", () => {
   const summary = { startedAt: 1_700_000_000_000, lastActivityAt: 1_700_000_000_000 + 44 * 60_000, elapsedMs: 44 * 60_000 };
@@ -57,6 +57,19 @@ describe("sessionPanelRows", () => {
   test("never shows a negative age when now is before the last activity", () => {
     const rows = sessionPanelRows(summary, DEFAULT_CONFIG, summary.lastActivityAt - 60_000);
     expect(rows[2]).toContain("(<1m ago)");
+  });
+
+  test("the 12-hour clock renders the panel times", () => {
+    const started = Date.UTC(2026, 5, 15, 6, 30);
+    const twelveHour = { startedAt: started, lastActivityAt: started, elapsedMs: 60_000 };
+    const rows = sessionPanelRows(
+      twelveHour,
+      { ...DEFAULT_CONFIG, hourFormat: "12" },
+      started + 60_000,
+      { locale: "en-US", timeZone: "Europe/Bucharest" },
+    );
+    expect(rows[1]).toBe("• Started   9:30 AM");
+    expect(rows[2]).toBe("• Last      9:30 AM (1m ago)");
   });
 });
 

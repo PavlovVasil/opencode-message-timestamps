@@ -3,14 +3,17 @@ import type { RenderContext } from "@opentui/core";
 import type { Config } from "./config.js";
 import { formatElapsed } from "./session-summary.js";
 import type { SessionSummary } from "./session-summary.js";
+import { formatClock } from "./timestamps.js";
+import type { ZoneOptions } from "./timestamps.js";
 
 const TITLE = "Session Timestamp";
 
-function clock(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-}
-
-export function sessionPanelRows(summary: SessionSummary | null, config: Config, now: number): string[] {
+export function sessionPanelRows(
+  summary: SessionSummary | null,
+  config: Config,
+  now: number,
+  zone: ZoneOptions = {},
+): string[] {
   if (summary === null || !config.showSessionPanel) {
     return [];
   }
@@ -22,8 +25,8 @@ export function sessionPanelRows(summary: SessionSummary | null, config: Config,
   const detail = (label: string, value: string): string => `• ${label.padEnd(10)}${value}`;
   return [
     header,
-    detail("Started", clock(summary.startedAt)),
-    detail("Last", `${clock(summary.lastActivityAt)} (${age} ago)`),
+    detail("Started", formatClock(summary.startedAt, config.hourFormat, false, zone)),
+    detail("Last", `${formatClock(summary.lastActivityAt, config.hourFormat, false, zone)} (${age} ago)`),
     detail("Duration", formatElapsed(summary.elapsedMs)),
   ];
 }

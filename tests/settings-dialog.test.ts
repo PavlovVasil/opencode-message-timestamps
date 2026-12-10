@@ -11,15 +11,23 @@ import type { SettingsDialog } from "../src/settings-dialog.js";
 
 type SelectCall = { title: string; options: Array<{ title: string; value: string }>; current?: string };
 
+type PromptCall = { title: string; description?: string; placeholder?: string; value?: string };
+
 type Harness = {
   dialog: SettingsDialog;
   selects: SelectCall[];
+  prompts: PromptCall[];
   alerts: string[];
   ops: string[];
 };
 
-function harness(replies: Array<string | undefined | Error>, saveResult: () => string | null = () => "/tmp/backup"): Harness {
+function harness(
+  replies: Array<string | undefined | Error>,
+  saveResult: () => string | null = () => "/tmp/backup",
+  promptReplies: Array<string | undefined | Error> = [],
+): Harness {
   const selects: SelectCall[] = [];
+  const prompts: PromptCall[] = [];
   const alerts: string[] = [];
   const ops: string[] = [];
   const dialog: SettingsDialog = {
@@ -35,12 +43,25 @@ function harness(replies: Array<string | undefined | Error>, saveResult: () => s
       }
       return reply;
     },
+    prompt: async (options) => {
+      prompts.push({
+        title: options.title,
+        description: options.description,
+        placeholder: options.placeholder,
+        value: options.value,
+      });
+      const reply = promptReplies.shift();
+      if (reply instanceof Error) {
+        throw reply;
+      }
+      return reply;
+    },
     alert: async (options) => {
       ops.push("alert");
       alerts.push(options.message);
     },
   };
-  return { dialog, selects, alerts, ops };
+  return { dialog, selects, prompts, alerts, ops };
 }
 
 describe("settings dialog labels", () => {
@@ -49,14 +70,23 @@ describe("settings dialog labels", () => {
     expect(settingsOptionTitle("showDate", false)).toBe("showDate: off");
   });
 
-  test("lists every switch except panelCollapsed, then Done", async () => {
+  test("lists every switch except panelCollapsed, then the format rows and Done", async () => {
     const h = harness(["done"]);
     await openSettingsDialog(h.dialog, () => DEFAULT_CONFIG, () => {}, () => "backup");
 
     expect(h.selects).toHaveLength(1);
-    expect(h.selects[0].options.map((option) => option.value)).toEqual([...SETTINGS_KEYS, "done"]);
+    expect(h.selects[0].options.map((option) => option.value)).toEqual([
+      ...SETTINGS_KEYS,
+      "dateFormat",
+      "hourFormat",
+      "datePattern",
+      "done",
+    ]);
     expect(h.selects[0].options.map((option) => option.value)).not.toContain("panelCollapsed");
     expect(h.selects[0].options.map((option) => option.title)).toContain("showSessionPanel: on");
+    expect(h.selects[0].options.map((option) => option.title)).toContain("dateFormat: locale");
+    expect(h.selects[0].options.map((option) => option.title)).toContain("hourFormat: locale");
+    expect(h.selects[0].options.map((option) => option.title)).toContain("Edit date pattern…");
     expect(h.selects[0].options[h.selects[0].options.length - 1]?.title).toBe("Done");
   });
 });
@@ -180,6 +210,145 @@ describe("settings dialog loop", () => {
 
     expect(reported).toHaveLength(1);
     expect((reported[0] as Error).message).toBe("dialog gone");
+  });
+});
+
+describe("format rows", () => {
+  test("a cycle row advances, persists once and keeps its focus", async () => {
+    const state = { config: { ...DEFAULT_CONFIG } };
+    const h = harness(["dateFormat", "done"]);
+    const saved: Config[] = [];
+
+    await openSettingsDialog(
+      h.dialog,
+      () => state.config,
+      (next) => {
+        state.config = next;
+      },
+      (next) => {
+        saved.push(next);
+        return "backup";
+      },
+    );
+
+    expect(saved).toHaveLength(1);
+    expect(saved[0].dateFormat).toBe("dmy");
+    expect(h.selects).toHaveLength(2);
+    expect(h.selects[1].current).toBe("dateFormat");
+    expect(h.selects[1].options.find((option) => option.value === "dateFormat")?.title).toBe("dateFormat: dmy");
+    expect(h.alerts).toHaveLength(0);
+  });
+
+  test("the hourFormat row cycles locale to 24", async () => {
+    const state = { config: { ...DEFAULT_CONFIG } };
+    const h = harness(["hourFormat", "done"]);
+    const saved: Config[] = [];
+
+    await openSettingsDialog(
+      h.dialog,
+      () => state.config,
+      (next) => {
+        state.config = next;
+      },
+      (next) => {
+        saved.push(next);
+        return "backup";
+      },
+    );
+
+    expect(saved).toHaveLength(1);
+    expect(saved[0].hourFormat).toBe("24");
+    expect(h.selects[1].options.find((option) => option.value === "hourFormat")?.title).toBe("hourFormat: 24");
+  });
+
+  test("a cycle row wraps around to the first value", async () => {
+    const state: { config: Config } = { config: { ...DEFAULT_CONFIG, hourFormat: "12" } };
+    const h = harness(["hourFormat", "done"]);
+    const saved: Config[] = [];
+
+    await openSettingsDialog(
+      h.dialog,
+      () => state.config,
+      (next) => {
+        state.config = next;
+      },
+      (next) => {
+        saved.push(next);
+        return "backup";
+      },
+    );
+
+    expect(saved[0].hourFormat).toBe("locale");
+  });
+
+  test("the pattern row prompts prefilled and saves the trimmed answer", async () => {
+    const state = { config: { ...DEFAULT_CONFIG } };
+    const h = harness(["datePattern", "done"], undefined, [" YYYY/MM/DD "]);
+    const saved: Config[] = [];
+
+    await openSettingsDialog(
+      h.dialog,
+      () => state.config,
+      (next) => {
+        state.config = next;
+      },
+      (next) => {
+        saved.push(next);
+        return "backup";
+      },
+    );
+
+    expect(h.prompts).toHaveLength(1);
+    expect(h.prompts[0].value).toBe("DD.MM.YYYY");
+    expect(saved).toHaveLength(1);
+    expect(saved[0].datePattern).toBe("YYYY/MM/DD");
+    expect(h.selects[1].current).toBe("datePattern");
+    expect(h.alerts).toHaveLength(0);
+  });
+
+  test("an empty pattern answer alerts and leaves the value unchanged", async () => {
+    const state = { config: { ...DEFAULT_CONFIG } };
+    const h = harness(["datePattern", "done"], undefined, ["   "]);
+    const saved: Config[] = [];
+
+    await openSettingsDialog(
+      h.dialog,
+      () => state.config,
+      (next) => {
+        state.config = next;
+      },
+      (next) => {
+        saved.push(next);
+        return "backup";
+      },
+    );
+
+    expect(h.prompts).toHaveLength(1);
+    expect(saved).toHaveLength(0);
+    expect(h.alerts).toHaveLength(1);
+    expect(state.config.datePattern).toBe("DD.MM.YYYY");
+    expect(h.selects[1].current).toBe("datePattern");
+  });
+
+  test("a failed cycle save reverts and does not apply", async () => {
+    const state = { config: { ...DEFAULT_CONFIG } };
+    const h = harness(["hourFormat", "done"], () => null);
+    const applied: Config[] = [];
+
+    await openSettingsDialog(
+      h.dialog,
+      () => state.config,
+      (next) => {
+        applied.push(next);
+        state.config = next;
+      },
+      () => null,
+    );
+
+    expect(applied).toHaveLength(0);
+    expect(h.alerts).toHaveLength(1);
+    expect(h.alerts[0]).toContain("hourFormat");
+    expect(state.config.hourFormat).toBe("locale");
   });
 });
 
