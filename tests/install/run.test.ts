@@ -31,6 +31,9 @@ function setup(): { deps: RunDeps; root: string; configPath: string } {
       isTTY: false,
       fileSystem,
       probeOpenCode: async () => true,
+      fetch: async () => {
+        throw new Error("network disabled in tests");
+      },
     },
   };
 }
@@ -80,6 +83,35 @@ describe("runCommand version and update", () => {
       expect(result.exitCode).toBe(0);
       expect(result.output.join("\n")).not.toContain("Update available");
       expect(result.output.join("\n")).toContain(remote);
+    }
+  });
+
+  test("update says the versions cannot be compared when one side is unparsable", async () => {
+    const { deps } = setup();
+    for (const remote of ["next", "0.5"]) {
+      const result = await runCommand(["update"], { ...deps, version: "0.5.1", fetch: registry(remote) });
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toEqual([`Cannot compare registry latest ${remote} with local 0.5.1.`]);
+    }
+    const unparsableLocal = await runCommand(["update"], { ...deps, version: "dev", fetch: registry("0.6.0") });
+    expect(unparsableLocal.exitCode).toBe(0);
+    expect(unparsableLocal.output).toEqual(["Cannot compare registry latest 0.6.0 with local dev."]);
+  });
+
+  test("update keeps the not-newer wording for a parsable older remote", async () => {
+    const { deps } = setup();
+    const result = await runCommand(["update"], { ...deps, version: "0.5.1", fetch: registry("0.4.0") });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toEqual(["Registry latest is 0.4.0, which is not newer than 0.5.1."]);
+  });
+
+  test("unknown local version fails both --version and update with one line", async () => {
+    const { deps } = setup();
+    for (const argv of [["--version"], ["-v"], ["update"]]) {
+      const result = await runCommand(argv, deps);
+      expect(result.exitCode).toBe(1);
+      expect(result.output).toEqual(["Cannot read the local package version."]);
     }
   });
 

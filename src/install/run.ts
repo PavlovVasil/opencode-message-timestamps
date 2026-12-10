@@ -33,6 +33,7 @@ const USAGE =
 const MANUAL_SNIPPET = `{ "plugins": ["${NAME}"] }`;
 const REGISTRY_URL = `https://registry.npmjs.org/${NAME}/latest`;
 const FETCH_TIMEOUT_MS = 5000;
+const UNKNOWN_LOCAL_VERSION = "Cannot read the local package version.";
 
 function manualFix(configPath: string): string[] {
   return [
@@ -115,7 +116,10 @@ function payloadVersion(payload: unknown): string | null {
 }
 
 async function runUpdate(deps: RunDeps): Promise<RunResult> {
-  const local = deps.version ?? "0.0.0";
+  const local = deps.version;
+  if (local === undefined) {
+    return { exitCode: 1, output: [UNKNOWN_LOCAL_VERSION] };
+  }
   const fetchImpl = deps.fetch ?? globalThis.fetch;
   let remote: string;
   try {
@@ -149,8 +153,9 @@ async function runUpdate(deps: RunDeps): Promise<RunResult> {
         ],
       };
     }
+    return { exitCode: 0, output: [`Registry latest is ${remote}, which is not newer than ${local}.`] };
   }
-  return { exitCode: 0, output: [`Registry latest is ${remote}, which is not newer than ${local}.`] };
+  return { exitCode: 0, output: [`Cannot compare registry latest ${remote} with local ${local}.`] };
 }
 
 export async function runCommand(argv: string[], deps: RunDeps): Promise<RunResult> {
@@ -167,7 +172,10 @@ export async function runCommand(argv: string[], deps: RunDeps): Promise<RunResu
     };
   }
   if (argv.includes("--version") || argv.includes("-v")) {
-    return { exitCode: 0, output: [`${NAME} ${deps.version ?? "0.0.0"}`] };
+    if (deps.version === undefined) {
+      return { exitCode: 1, output: [UNKNOWN_LOCAL_VERSION] };
+    }
+    return { exitCode: 0, output: [`${NAME} ${deps.version}`] };
   }
   const parsed = parseArgs(argv);
   const configPath = resolveConfigPath(deps.env, deps.platform, deps.home);

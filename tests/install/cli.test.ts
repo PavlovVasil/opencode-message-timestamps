@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -119,6 +119,58 @@ describe("cli", () => {
       const result = runCli([flag], home, emptyBin);
       expect(result.exitCode).toBe(0);
       expect(result.stdout.toString().trim()).toBe(`opencode-message-timestamps ${pkg.version}`);
+    }
+  });
+
+  test("--version prefers the manifest next to the entrypoint root", () => {
+    const root = mkdtempSync(join(tmpdir(), "mt-cli-"));
+    const repo = join(root, "repo");
+    mkdirSync(repo, { recursive: true });
+    cpSync(join(import.meta.dir, "../../src"), join(repo, "src"), { recursive: true });
+    writeFileSync(join(repo, "package.json"), JSON.stringify({ version: "1.2.3" }));
+    writeFileSync(join(root, "package.json"), JSON.stringify({ version: "9.9.9" }));
+
+    const result = Bun.spawnSync([process.execPath, join(repo, "src", "cli.ts"), "--version"], {
+      env: cliEnv(root, join(root, "empty-bin")),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString().trim()).toBe("opencode-message-timestamps 1.2.3");
+  });
+
+  test("--version falls back to a manifest one level up", () => {
+    const root = mkdtempSync(join(tmpdir(), "mt-cli-"));
+    const repo = join(root, "repo");
+    mkdirSync(repo, { recursive: true });
+    cpSync(join(import.meta.dir, "../../src"), join(repo, "src"), { recursive: true });
+    writeFileSync(join(root, "package.json"), JSON.stringify({ version: "9.9.9" }));
+
+    const result = Bun.spawnSync([process.execPath, join(repo, "src", "cli.ts"), "--version"], {
+      env: cliEnv(root, join(root, "empty-bin")),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString().trim()).toBe("opencode-message-timestamps 9.9.9");
+  });
+
+  test("--version and update fail when no local manifest is readable", () => {
+    const root = mkdtempSync(join(tmpdir(), "mt-cli-"));
+    const repo = join(root, "one", "two");
+    mkdirSync(repo, { recursive: true });
+    cpSync(join(import.meta.dir, "../../src"), join(repo, "src"), { recursive: true });
+
+    for (const argv of [["--version"], ["update"]]) {
+      const result = Bun.spawnSync([process.execPath, join(repo, "src", "cli.ts"), ...argv], {
+        env: cliEnv(root, join(root, "empty-bin")),
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout.toString().trim()).toBe("Cannot read the local package version.");
     }
   });
 });

@@ -80,9 +80,9 @@ function readProcVersion(): string | null {
   }
 }
 
-function readVersion(): string {
-  // Built CLI sits in dist/src, a direct source run in src: first readable candidate wins.
-  for (const relative of ["../../package.json", "../package.json"]) {
+function readVersion(): string | null {
+  // Built CLI sits in dist/src, a direct source run in src: ../package.json wins in both layouts.
+  for (const relative of ["../package.json", "../../package.json"]) {
     try {
       const pkg = JSON.parse(readFileSync(new URL(relative, import.meta.url), "utf8")) as { version?: unknown };
       if (typeof pkg.version === "string") {
@@ -92,7 +92,7 @@ function readVersion(): string {
       continue;
     }
   }
-  return "0.0.0";
+  return null;
 }
 
 async function main(): Promise<void> {
@@ -104,7 +104,7 @@ async function main(): Promise<void> {
     isTTY: Boolean(process.stdin.isTTY),
     fileSystem,
     probeOpenCode,
-    version: readVersion(),
+    version: readVersion() ?? undefined,
     fetch: globalThis.fetch,
   };
   const result = await runCommand(process.argv.slice(2), deps);
