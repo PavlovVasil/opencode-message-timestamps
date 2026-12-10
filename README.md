@@ -39,9 +39,14 @@ Writes go through the same hardened writer as the installer: an existing file is
   "assistantMessages": true,
   "showDate": true,
   "showSeconds": true,
-  "showSessionPanel": true
+  "showSessionPanel": true,
+  "dateFormat": "locale",
+  "datePattern": "DD.MM.YYYY",
+  "hourFormat": "locale"
 }
 ```
+
+`dateFormat` is one of `locale`, `dmy`, `mdy`, `ymd` or `custom`; `locale` keeps the system component order, the presets render `15.06.2026`, `06/15/2026` and `2026-06-15`, and `custom` uses `datePattern`. `hourFormat` is one of `locale`, `24` or `12`, where `locale` and `24` both render `09:30` and `12` renders `9:30 AM`. `datePattern` supports the tokens `YYYY`, `YY`, `MM`, `DD` and `MMM` (localized short month name), keeps any other text literally, and falls back to `DD.MM.YYYY` when it contains no token. Unknown strings fall back to the defaults instead of breaking the settings file.
 
 Unknown keys are ignored, and malformed values fall back to the defaults.
 

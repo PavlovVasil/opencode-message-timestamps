@@ -1,6 +1,10 @@
 import type { Config } from "./config.js";
 
-export type SettingsKey = Exclude<keyof Config, "panelCollapsed">;
+type BooleanConfigKey = {
+  [K in keyof Config]: Config[K] extends boolean ? K : never;
+}[keyof Config];
+
+export type SettingsKey = Exclude<BooleanConfigKey, "panelCollapsed">;
 
 export const SETTINGS_KEYS: readonly SettingsKey[] = Object.freeze([
   "enabled",

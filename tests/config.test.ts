@@ -40,6 +40,12 @@ describe("validateConfig", () => {
     expect(validateConfig({ showSessionPanel: undefined }).showSessionPanel).toBe(true);
   });
 
+  test("format keys default and reject unknown values", () => {
+    expect(validateConfig({})).toMatchObject({ dateFormat: "locale", datePattern: "DD.MM.YYYY", hourFormat: "locale" });
+    expect(validateConfig({ dateFormat: "iso", hourFormat: "13", datePattern: 42 })).toMatchObject({ dateFormat: "locale", datePattern: "DD.MM.YYYY", hourFormat: "locale" });
+    expect(validateConfig({ dateFormat: "ymd", hourFormat: "12", datePattern: "YYYY/MM/DD" })).toMatchObject({ dateFormat: "ymd", hourFormat: "12", datePattern: "YYYY/MM/DD" });
+  });
+
   test("panelCollapsed defaults to false and only accepts booleans", () => {
     expect(DEFAULT_CONFIG.panelCollapsed).toBe(false);
     expect(validateConfig({ panelCollapsed: true }).panelCollapsed).toBe(true);

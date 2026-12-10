@@ -442,7 +442,17 @@ export function createAdapter(deps: AdapterDeps): Adapter {
   };
 
   const textFor = (ms: number, config: Config, now: number): string =>
-    formatTimestamp(ms, { showDate: config.showDate, showSeconds: config.showSeconds }, now);
+    formatTimestamp(
+      ms,
+      {
+        showDate: config.showDate,
+        showSeconds: config.showSeconds,
+        dateFormat: config.dateFormat,
+        datePattern: config.datePattern,
+        hourFormat: config.hourFormat,
+      },
+      now,
+    );
 
   const applyUser = (
     root: RenderNode,

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatTimestamp, resolveTimestamps } from "../src/timestamps.js";
+import { formatClock, formatDate, formatTimestamp, resolveTimestamps } from "../src/timestamps.js";
 import type { FormatOptions } from "../src/timestamps.js";
 
 const bucharest: FormatOptions = {
@@ -67,6 +67,45 @@ describe("formatTimestamp", () => {
     const after = Date.UTC(2026, 2, 8, 7, 30, 0);
     expect(formatTimestamp(before, options, before)).toBe("01:30:00");
     expect(formatTimestamp(after, options, after)).toBe("03:30:00");
+  });
+});
+
+describe("formatDate", () => {
+  test("presets render the same instant in each layout", () => {
+    const ms = Date.UTC(2026, 5, 15, 6, 30);
+    const base = { datePattern: "DD.MM.YYYY", locale: "ro-RO", timeZone: "Europe/Bucharest" };
+    expect(formatDate(ms, { ...base, dateFormat: "dmy" })).toBe("15.06.2026");
+    expect(formatDate(ms, { ...base, dateFormat: "mdy" })).toBe("06/15/2026");
+    expect(formatDate(ms, { ...base, dateFormat: "ymd" })).toBe("2026-06-15");
+  });
+
+  test("a custom pattern substitutes the known tokens and keeps literals", () => {
+    const ms = Date.UTC(2026, 5, 15, 6, 30);
+    const options = { dateFormat: "custom" as const, datePattern: "DD MMM YYYY [zi]", locale: "ro-RO", timeZone: "Europe/Bucharest" };
+    expect(formatDate(ms, options)).toBe("15 iun. 2026 [zi]");
+  });
+
+  test("a custom pattern without tokens falls back to the default layout", () => {
+    const ms = Date.UTC(2026, 5, 15, 6, 30);
+    expect(formatDate(ms, { dateFormat: "custom", datePattern: "hello", locale: "ro-RO", timeZone: "Europe/Bucharest" })).toBe("15.06.2026");
+  });
+});
+
+describe("formatClock", () => {
+  test("hour formats differ and seconds follow showSeconds", () => {
+    const ms = Date.UTC(2026, 5, 15, 6, 30, 45);
+    const opts = { timeZone: "Europe/Bucharest" };
+    expect(formatClock(ms, "24", false, opts)).toBe("09:30");
+    expect(formatClock(ms, "24", true, opts)).toBe("09:30:45");
+    expect(formatClock(ms, "12", false, { ...opts, locale: "en-US" })).toBe("9:30 AM");
+  });
+});
+
+describe("formatTimestamp date gating", () => {
+  test("keeps early-morning local times on their own local day", () => {
+    const ms = Date.UTC(2026, 5, 15, 23, 30, 0);
+    expect(formatTimestamp(ms, bucharest, Date.UTC(2026, 5, 16, 0, 10, 0))).toBe("02:30:00");
+    expect(formatTimestamp(ms, bucharest, Date.UTC(2026, 5, 18, 10, 0, 0))).toBe("16.06.2026 02:30:00");
   });
 });
 
