@@ -13,7 +13,7 @@ Pre-1.0: this plugin relies on OpenCode's internal render tree, so it may break 
 - Today shows time only (`HH:mm`, or `HH:mm:ss` with `showSeconds`). Other days prefix the date components in locale order, followed by the time (for example `15.06.2026 09:30:45` for `ro-RO` and `06.15.2026 09:30:45` for `en-US`).
 - The stamp is a single short line with the full formatted timestamp.
 - The stamp colour is derived from the target text leaf's own `fg`: RGB channels are scaled by 0.85 and alpha is kept, giving a dimmer variant of the theme colour. When no usable `fg` exists, a fixed grey (`150, 150, 150`) is used.
-- Duplicates are suppressed by a shared dedupe store keyed by session and message, plus a message-list signature and per-leaf WeakSets. This keeps exactly one stamp per position even though the host loads the plugin module twice. The same message id in two different sessions is stamped once per session.
+- Duplicates are suppressed by a shared dedupe store keyed by session and message, plus a message-list signature and per-leaf WeakSets. This keeps exactly one stamp per position even though the host loads the plugin module twice. The same message id in two different sessions is stamped once per session. When the host builds a message's line from scratch, as it does when a session is opened again, the new line is stamped again; a rebuilt line is skipped only when it already carries the stamp.
 
 ## Toggle and settings
 
