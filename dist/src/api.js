@@ -40,12 +40,23 @@ export function notifyApiListeners() {
         }
     }
 }
+const MAX_DATE_MS = 8.64e15;
+// Same bounds as the adapter's positive(): a real instant inside the Date range.
+function checkTime(ms) {
+    if (typeof ms !== "number") {
+        throw new TypeError("message-timestamps: format() needs a time in milliseconds");
+    }
+    if (!Number.isFinite(ms) || ms <= 0 || ms > MAX_DATE_MS) {
+        throw new RangeError("message-timestamps: format() needs a time within the Date range");
+    }
+}
 /** Builds the service around the plugin's live settings. */
 export function createApi(getConfig) {
     return Object.freeze({
         version: API_VERSION,
         enabled: () => getConfig().enabled,
         format: (ms, now = Date.now()) => {
+            checkTime(ms);
             const config = getConfig();
             return formatTimestamp(ms, {
                 showDate: config.showDate,
