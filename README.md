@@ -4,18 +4,25 @@ Shows a timestamp line above each user message (from `time.created`) and appends
 
 ## This fork
 
-This is a fork of [alextanase24/opencode-message-timestamps](https://github.com/alextanase24/opencode-message-timestamps) with two changes:
+This is a fork of [alextanase24/opencode-message-timestamps](https://github.com/alextanase24/opencode-message-timestamps). It follows the original's `master` and adds one thing:
 
-- **Timestamps on reopened sessions.** In the original, a session shows its timestamps only the first time it is opened in an OpenCode window; switch to another session and back and they are gone until OpenCode is restarted. Here they are shown every time.
-- **A service for other plugins.** The time format is published so that other TUI plugins can show times that match. See [Use from another plugin](#use-from-another-plugin). [opencode-session-recap](https://github.com/PavlovVasil/opencode-session-recap) uses it.
+- **A service for other plugins.** The time format is published so that other TUI plugins can show times that match. See [Use from another plugin](#use-from-another-plugin). [opencode-session-recap](https://github.com/PavlovVasil/opencode-session-recap) uses it. It is proposed to the original in [pull request #2](https://github.com/alextanase24/opencode-message-timestamps/pull/2).
+
+The fork also has a fix that the original's npm release (0.5.2) does not have yet:
+
+- **Timestamps on reopened sessions.** In 0.5.2, a session shows its timestamps only the first time it is opened in an OpenCode window; switch to another session and back and they are gone until OpenCode is restarted. The fix came from this fork and was merged into the original's `master` in [pull request #1](https://github.com/alextanase24/opencode-message-timestamps/pull/1).
+
+Once the original has released both, use the original and not this fork.
 
 Unlike the original, the fork keeps its compiled files (`dist/src`) in the repository, because OpenCode cannot build a plugin it installs from Git. For the same reason the `build` script is called `compile` here: a script named `build` makes the package manager try to build a package installed from Git, and that fails inside OpenCode. After changing the source, run `bun run compile` and commit `dist/src` with it. Install it by adding it to the `plugins` array in `cli.json` (`~/.config/opencode/cli.json` on Linux and macOS), in place of `opencode-message-timestamps`:
 
 ```json
 {
-  "plugins": ["github:PavlovVasil/opencode-message-timestamps"]
+  "plugins": ["github:PavlovVasil/opencode-message-timestamps#master"]
 }
 ```
+
+With `#master` the entry follows the branch. OpenCode does not look for new commits on every start; run `opencode plugin update 'github:PavlovVasil/opencode-message-timestamps#master'` to get them at once.
 
 The installer and the `npx` commands described under [Install](#install) and [Updating](#updating) belong to the original package on npm and install the original, not this fork.
 
