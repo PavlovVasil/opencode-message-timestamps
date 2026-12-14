@@ -32,7 +32,7 @@
     "dist/src"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "compile": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "bun test ./tests"
   },
