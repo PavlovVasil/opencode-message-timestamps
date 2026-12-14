@@ -396,6 +396,54 @@ describe("createAdapter real placement", () => {
     expect(m2Leaf.items[0]).toBe(formatted(ms) + "\n");
     expect(m2Leaf.items[1]).toBe("two");
   });
+  test("reopened session: nodes rebuilt without stamps are stamped again", () => {
+    const { adapter } = harness();
+    const messages = [
+      { id: "m1", role: "user" as const, time: { created: ms } },
+      { id: "a1", role: "assistant" as const, time: { created: ms, completed: ms + 1000 } },
+    ];
+    const open = (): { user: ReturnType<typeof userTree>; assistant: ReturnType<typeof assistantTree> } => {
+      const user = userTree("m1");
+      const assistant = assistantTree("a1");
+      adapter.update("s1", container(undefined, user.root, assistant.root), messages);
+      return { user, assistant };
+    };
+
+    const first = open();
+    // Another session is shown in between, so the same session is a new signature.
+    adapter.update("s2", container(undefined), []);
+    const second = open();
+    adapter.update("s2", container(undefined), []);
+    const third = open();
+
+    for (const view of [first, second, third]) {
+      expect(view.user.leaf.items).toHaveLength(2);
+      expect(view.user.leaf.items[0]).toBe(formatted(ms) + "\n");
+      expect(
+        view.assistant.footerLeaf.items.filter((item) => typeof item === "string" && item.startsWith(" · ")),
+      ).toHaveLength(1);
+    }
+  });
+
+  test("reopened session: a styled stamp carried over by the host is not doubled", () => {
+    const { adapter } = harness();
+    styledState.fails = false;
+    try {
+      const messages = [{ id: "m1", role: "user" as const, time: { created: ms } }];
+      const user = userTree("m1");
+      adapter.update("s1", container(undefined, user.root), messages);
+      adapter.update("s2", container(undefined), []);
+
+      const rebuiltLeaf = textLeaf(undefined, ...user.leaf.items);
+      const rebuiltRow = container("m1", container(undefined, rebuiltLeaf));
+      adapter.update("s1", container(undefined, rebuiltRow), messages);
+
+      expect(rebuiltLeaf.items).toHaveLength(2);
+    } finally {
+      styledState.fails = true;
+    }
+  });
+
   test("l. session id change with the same stamped tree keeps one stamp", () => {
     const { adapter } = harness();
     const user = userTree("m1");

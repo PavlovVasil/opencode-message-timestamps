@@ -45,6 +45,8 @@ const STAMP_KEY = Symbol.for("message-timestamps.stamps");
 
 interface StampStore {
   stamped: Set<string>;
+  // The stamp text last placed for each stamped message, by the same key.
+  texts: Map<string, string>;
   signature: string | null;
   enabled: boolean;
   inserted: Array<{ leaf: RenderNode; start: number; count: number }>;
@@ -55,6 +57,7 @@ interface StampStore {
 function createStampStore(): StampStore {
   return {
     stamped: new Set<string>(),
+    texts: new Map<string, string>(),
     signature: null,
     enabled: true,
     inserted: [],
@@ -76,6 +79,7 @@ function isWellFormedStore(value: unknown): value is StampStore {
     return false;
   }
   const stamped = ownDataValue(value, "stamped");
+  const texts = ownDataValue(value, "texts");
   const signature = ownDataValue(value, "signature");
   const enabled = ownDataValue(value, "enabled");
   const inserted = ownDataValue(value, "inserted");
@@ -84,6 +88,8 @@ function isWellFormedStore(value: unknown): value is StampStore {
   return (
     stamped.ok &&
     stamped.value instanceof Set &&
+    texts.ok &&
+    texts.value instanceof Map &&
     signature.ok &&
     (typeof signature.value === "string" || signature.value === null) &&
     enabled.ok &&
@@ -345,6 +351,57 @@ function findTextLeafDescendant(start: RenderNode, maxDepth: number, cap: number
   return null;
 }
 
+// The text of one text child: a plain string, a StyledText (chunks), or a host
+// text node that exposes its text or its own children.
+function childText(child: unknown, depth = 0): string | null {
+  if (typeof child === "string") {
+    return child;
+  }
+  if (typeof child !== "object" || child === null || depth > 2) {
+    return null;
+  }
+  try {
+    const record = child as Record<string, unknown>;
+    if (Array.isArray(record.chunks)) {
+      return record.chunks
+        .map((chunk) =>
+          typeof chunk === "object" && chunk !== null && typeof (chunk as { text?: unknown }).text === "string"
+            ? (chunk as { text: string }).text
+            : "",
+        )
+        .join("");
+    }
+    if (typeof record.text === "string") {
+      return record.text;
+    }
+    if (typeof record.plainText === "string") {
+      return record.plainText;
+    }
+    if (Array.isArray(record.children)) {
+      return record.children.map((entry) => childText(entry, depth + 1) ?? "").join("");
+    }
+  } catch {
+    // an opaque host node carries no readable text
+  }
+  return null;
+}
+
+// A message that was stamped before can meet a new leaf in two ways. The host
+// rebuilt the leaf and carried the old stamp over: stamping again would show the
+// time twice. Or the host built the leaf from scratch, as it does when a session
+// is opened again: then the leaf has no stamp and needs one. Only the first case
+// counts as already stamped.
+function carriesStamp(store: StampStore, key: string, leaf: RenderNode): boolean {
+  if (!store.stamped.has(key)) {
+    return false;
+  }
+  const text = store.texts.get(key);
+  if (text === undefined) {
+    return false;
+  }
+  return textChildList(leaf).some((child) => childText(child) === text);
+}
+
 function signatureOf(sessionID: string, messages: readonly TimelineMessage[]): string {
   const lastID = messages.length > 0 ? messages[messages.length - 1].id : "-";
   let completed = 0;
@@ -424,6 +481,7 @@ export function createAdapter(deps: AdapterDeps): Adapter {
       store.userStamped = new WeakSet<object>();
       store.footerStamped = new WeakSet<object>();
       store.stamped.clear();
+      store.texts.clear();
       store.signature = null;
     }
   };
@@ -476,7 +534,9 @@ export function createAdapter(deps: AdapterDeps): Adapter {
     if (leaf === null) {
       return;
     }
-    if (store.userStamped.has(leaf) || store.stamped.has(`u:${sessionID}:${message.id}`)) {
+    const key = `u:${sessionID}:${message.id}`;
+    if (store.userStamped.has(leaf) || carriesStamp(store, key, leaf)) {
+      store.userStamped.add(leaf);
       return;
     }
     const value = textFor(ms, config, now) + USER_SUFFIX;
@@ -502,7 +562,8 @@ export function createAdapter(deps: AdapterDeps): Adapter {
     }
     store.inserted.push({ leaf, start: placement.start, count: placement.count });
     store.userStamped.add(leaf);
-    store.stamped.add(`u:${sessionID}:${message.id}`);
+    store.stamped.add(key);
+    store.texts.set(key, value);
   };
 
   const applyAssistant = (
@@ -554,7 +615,9 @@ export function createAdapter(deps: AdapterDeps): Adapter {
     if (leaf === null || leaf.add === undefined) {
       return;
     }
-    if (store.footerStamped.has(leaf) || store.stamped.has(`a:${sessionID}:${message.id}`)) {
+    const key = `a:${sessionID}:${message.id}`;
+    if (store.footerStamped.has(leaf) || carriesStamp(store, key, leaf)) {
+      store.footerStamped.add(leaf);
       return;
     }
     const value = SEPARATOR + textFor(ms, config, now);
@@ -566,7 +629,8 @@ export function createAdapter(deps: AdapterDeps): Adapter {
     }
     store.inserted.push({ leaf, start: placement.start, count: placement.count });
     store.footerStamped.add(leaf);
-    store.stamped.add(`a:${sessionID}:${message.id}`);
+    store.stamped.add(key);
+    store.texts.set(key, value);
   };
 
   const update = (sessionID: string, root: RenderNode, messages: readonly TimelineMessage[]): void => {
