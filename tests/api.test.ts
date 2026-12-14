@@ -106,6 +106,27 @@ describe("message timestamps service", () => {
     stop();
   });
 
+  test("rejects an invalid time instead of failing inside Intl", () => {
+    publish({ ...DEFAULT_CONFIG });
+    const api = getApi()!;
+    const outOfRange: number[] = [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 9e15];
+    for (const value of outOfRange) {
+      expect(() => api.format(value, sameDay)).toThrow(RangeError);
+    }
+    expect(() => api.format("1700000000000" as unknown as number, sameDay)).toThrow(TypeError);
+    expect(api.format(ms, sameDay)).toContain(":");
+  });
+
+  test("withdrawing a generation leaves a newer one in place", () => {
+    const first = publishApi(() => ({ ...DEFAULT_CONFIG }));
+    const second = publishApi(() => ({ ...DEFAULT_CONFIG, showSeconds: false }));
+    const current = getApi();
+    first();
+    expect(getApi()).toBe(current);
+    second();
+    expect(getApi()).toBeUndefined();
+  });
+
   test("another version or a foreign value in the slot is not handed out", () => {
     Object.defineProperty(globalThis, API_KEY, { value: { version: 2, format: () => "" }, configurable: true });
     expect(getApi()).toBeUndefined();
