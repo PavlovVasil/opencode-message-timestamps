@@ -24,10 +24,11 @@
     "url": "https://github.com/alextanase24/opencode-message-timestamps/issues"
   },
   "exports": {
-    ".": "./dist/src/index.js",
-    "./tui": "./dist/src/index.js"
+    ".": "./src/index.ts",
+    "./tui": "./src/index.ts"
   },
   "files": [
+    "src",
     "dist/src"
   ],
   "scripts": {

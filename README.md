@@ -2,6 +2,23 @@
 
 Shows a timestamp line above each user message (from `time.created`) and appends a completion timestamp to the assistant footer (from `time.completed`) after the existing model, duration and tokens-per-second metadata, separated by ` · `.
 
+## This fork
+
+This is a fork of [alextanase24/opencode-message-timestamps](https://github.com/alextanase24/opencode-message-timestamps) with two changes:
+
+- **Timestamps on reopened sessions.** In the original, a session shows its timestamps only the first time it is opened in an OpenCode window; switch to another session and back and they are gone until OpenCode is restarted. Here they are shown every time.
+- **A service for other plugins.** The time format is published so that other TUI plugins can show times that match. See [Use from another plugin](#use-from-another-plugin). [opencode-session-recap](https://github.com/PavlovVasil/opencode-session-recap) uses it.
+
+The fork is loaded from its TypeScript source, so it needs no build step. Install it by adding it to the `plugins` array in `cli.json` (`~/.config/opencode/cli.json` on Linux and macOS), in place of `opencode-message-timestamps`:
+
+```json
+{
+  "plugins": ["github:PavlovVasil/opencode-message-timestamps"]
+}
+```
+
+The installer and the `npx` commands described under [Install](#install) and [Updating](#updating) belong to the original package on npm and install the original, not this fork.
+
 ## Status
 
 Pre-1.0: this plugin relies on OpenCode's internal render tree, so it may break on host upgrades.
