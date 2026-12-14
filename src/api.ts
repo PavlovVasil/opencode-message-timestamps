@@ -73,12 +73,25 @@ export function notifyApiListeners(): void {
   }
 }
 
+const MAX_DATE_MS = 8.64e15;
+
+// Same bounds as the adapter's positive(): a real instant inside the Date range.
+function checkTime(ms: number): void {
+  if (typeof ms !== "number") {
+    throw new TypeError("message-timestamps: format() needs a time in milliseconds");
+  }
+  if (!Number.isFinite(ms) || ms <= 0 || ms > MAX_DATE_MS) {
+    throw new RangeError("message-timestamps: format() needs a time within the Date range");
+  }
+}
+
 /** Builds the service around the plugin's live settings. */
 export function createApi(getConfig: () => Config): MessageTimestampsApi {
   return Object.freeze({
     version: API_VERSION,
     enabled: (): boolean => getConfig().enabled,
     format: (ms: number, now: number = Date.now()): string => {
+      checkTime(ms);
       const config = getConfig();
       return formatTimestamp(
         ms,
